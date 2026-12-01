@@ -120,7 +120,7 @@ func _specialist(t: int, s: String) -> Dictionary:
 
 func _leg(t: int, s: String) -> float:
 	var r := _specialist(t, s)
-	return Robot.eff(r, "leg") if not r.is_empty() else 60.0
+	return Robot.kick_skill(r, "leg")
 
 
 ## The roster slot of a robot of team t ("" if he isn't a starter).
@@ -274,7 +274,7 @@ func _do_kickoff(kind: String) -> Dictionary:
 			# man - a little shorter, and an inaccurate kicker can put it out of bounds (their 40)
 			var aside := 0.0 if kind == "deep" else (-1.0 if kind == "deep_left" else 1.0)
 			var c := clampf(roundf(rng.randfn(3.0 - (leg - 60.0) * 0.2, 5.0)), -8.0, 15.0)
-			var acc := Robot.eff(_specialist(kicker, "K"), "accuracy") if not _specialist(kicker, "K").is_empty() else 60.0
+			var acc := Robot.kick_skill(_specialist(kicker, "K"), "accuracy")
 			if aside != 0.0 and rng.randf() < clampf(0.07 - (acc - 60.0) * 0.002, 0.01, 0.15):
 				text = "%s kicks it deep %s - and OUT OF BOUNDS. %s ball at their 40." % [k, "left" if aside < 0.0 else "right", who]
 				yl = 40.0
@@ -1090,7 +1090,7 @@ func _punt(kind := "punt") -> Dictionary:
 	var kicker := poss
 	var pr := _specialist(kicker, "P")
 	var leg := _leg(kicker, "P")
-	var acc := Robot.eff(pr, "accuracy") if not pr.is_empty() else 60.0
+	var acc := Robot.kick_skill(pr, "accuracy")
 	var gross := 43.0 + (leg - 60.0) * 0.22 + rng.randfn(0.0, 5.5 * clampf(1.3 - (acc - 60.0) / 80.0, 0.6, 1.6))
 	if kind == "pooch":
 		gross = minf(gross, 100.0 - yl - rng.randf_range(6.0, 14.0))     # high and short, to pin them
@@ -1139,7 +1139,7 @@ func fg_range(t: int) -> float:
 ## toward his range and beyond it fast; accuracy narrows or widens the miss.
 func fg_chance(t: int, dist: float) -> float:
 	var k := _specialist(t, "K")
-	var acc := Robot.eff(k, "accuracy") if not k.is_empty() else 60.0
+	var acc := Robot.kick_skill(k, "accuracy")
 	var rng_y := fg_range(t)
 	var x := maxf(dist - 22.0, 0.0) / maxf(rng_y - 22.0, 1.0)     # 1.0 at the edge of his range
 	var p := 0.97 - 0.32 * pow(x, 2.0) * clampf(1.25 - (acc - 60.0) / 100.0, 0.7, 1.5)

@@ -181,6 +181,16 @@ static func bonus(robot: Dictionary, k: String) -> float:
 
 
 ## The rating he plays at: his own, plus what his parts add.
+## A kicking skill (leg / accuracy). A kicker or punter has his own; anyone else pressed into
+## the job kicks like an amateur - a strong one gets a little more leg.
+static func kick_skill(robot: Dictionary, k: String) -> float:
+	if robot.is_empty():
+		return 60.0
+	if String(robot.get("group", "")) in ["K", "P"]:
+		return eff(robot, k)
+	return 30.0 + 0.2 * eff(robot, "strength") if k == "leg" else 35.0
+
+
 static func eff(robot: Dictionary, k: String) -> float:
 	return minf(rating(robot, k) + bonus(robot, k), 120.0)
 

@@ -340,6 +340,8 @@ func _ready() -> void:
 				Robot.ensure_parts(Career.roster(0)["QB"])["larm"]["hp"] = 0
 				Robot.ensure_parts(Career.roster(0)["RB"])["lleg"]["hp"] = 0
 				Robot.ensure_parts(Career.roster(0)["RB"])["head"]["hp"] = 0
+				if args.has("kick"):
+					Robot.ensure_parts(Career.special(0)["K"])["rleg"]["hp"] = 0
 				hud.open_injuries(_broken_mine())
 			"robotclick":
 				# open a robot page from the roster, scroll down, tap a button: the page must stay put
@@ -1088,8 +1090,10 @@ func _broken_mine() -> Array:
 func injury_choice(slot: String, what: String) -> void:
 	var tm: Dictionary = game.teams[0]
 	var r := my_bot(slot)
-	if what.begins_with("sub:"):
-		Career.swap_any(tm["roster"] if (tm["roster"] as Dictionary).has(slot) else tm["special"], tm["bench"], slot, what.substr(4))
+	if what.begins_with("sub:") and slot in ["K", "P"]:
+		Career.swap_special(tm["special"], tm["bench"], slot, what.substr(4))
+	elif what.begins_with("sub:"):
+		Career.swap_any(tm["roster"], tm["bench"], slot, what.substr(4))
 	hud.refresh_purse.call_deferred()
 	match what:
 		"junk":

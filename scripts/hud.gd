@@ -4457,6 +4457,20 @@ func open_injuries(slots: Array) -> void:
 func _bench_subs(cd: Control, tm: Dictionary, s: String, choice: Callable) -> void:
 	if s.begins_with("B:"):
 		return
+	if s in ["K", "P"]:
+		# anyone can be pressed into kicking: the other specialist doing both, or anyone off the bench
+		var other := "P" if s == "K" else "K"
+		var ot: Dictionary = (tm.get("special", {}) as Dictionary).get(other, {})
+		cd.add_child(_eyebrow("Or someone else %s" % ("kicks" if s == "K" else "punts")))
+		if not ot.is_empty() and Robot.can_play(ot):
+			choice.call(cd, "#%d %s (the %s, both jobs) · leg %d" % [int(ot["number"]), ot["name"], "punter" if other == "P" else "kicker", int(Robot.kick_skill(ot, "leg"))],
+				-1, func(): main.injury_choice(s, "sub:both"))
+		var subs: Array = (tm.get("bench", []) as Array).filter(func(b): return Robot.can_play(b))
+		subs.sort_custom(func(x, y): return Robot.kick_skill(x, "leg") > Robot.kick_skill(y, "leg"))
+		for b: Dictionary in subs.slice(0, 6):
+			var bid := String(b["id"])
+			choice.call(cd, "#%d %s (a %s) · leg %d" % [int(b["number"]), b["name"], b["group"], int(Robot.kick_skill(b, "leg"))], -1, func(): main.injury_choice(s, "sub:" + bid))
+		return
 	var subs: Array = []
 	for b: Dictionary in tm.get("bench", []):
 		if Robot.can_play(b) and Career.fits(b, s):

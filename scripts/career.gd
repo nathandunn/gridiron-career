@@ -591,6 +591,33 @@ static func swap_any(starters: Dictionary, bench: Array, slot: String, bench_id:
 	return false
 
 
+## Someone else kicks (or punts): a bench robot of any kind, who swaps places with the man
+## he replaces - or the other specialist doing both jobs ("both:"), the replaced man to the bench.
+static func swap_special(special: Dictionary, bench: Array, slot: String, who: String) -> bool:
+	var out: Dictionary = special.get(slot, {})
+	if who == "both":
+		var other := "P" if slot == "K" else "K"
+		if (special.get(other, {}) as Dictionary).is_empty():
+			return false
+		special[slot] = special[other]
+		if not out.is_empty():
+			out["slot"] = ""
+			bench.append(out)
+		return true
+	for i in bench.size():
+		var b: Dictionary = bench[i]
+		if String(b["id"]) == who:
+			b["slot"] = slot
+			special[slot] = b
+			if out.is_empty():
+				bench.remove_at(i)
+			else:
+				out["slot"] = ""
+				bench[i] = out
+			return true
+	return false
+
+
 ## What a coach does about a broken robot at `slot`: put in a better sub if there is one,
 ## else bolt junk on whatever is missing. Returns a line for the log, or "".
 static func coach_fix(starters: Dictionary, bench: Array, slot: String) -> String:
