@@ -3333,6 +3333,7 @@ func _box_score(box: Control, stats: Array, per: Array, names: Array) -> void:
 	rows.append(["Punt returns", ret.call(0, "pr"), ret.call(1, "pr")])
 	rows.append(["Fair catches / touchbacks", "%s / %s" % [_whole("%.1f" % f.call(0, "fc")), _whole("%.1f" % f.call(0, "tb"))], "%s / %s" % [_whole("%.1f" % f.call(1, "fc")), _whole("%.1f" % f.call(1, "tb"))]])
 	rows.append(["3rd down", _rate(stats[0], "third_conv", "third_att"), _rate(stats[1], "third_conv", "third_att")])
+	rows.append(["4th down (went for it)", _rate(stats[0], "fourth_conv", "fourth_att"), _rate(stats[1], "fourth_conv", "fourth_att")])
 	rows.append(["Big plays (20+)", "%.1f" % f.call(0, "explosive"), "%.1f" % f.call(1, "explosive")])
 	rows.append(["Passes broken up (batted)", "%.1f (%.1f)" % [f.call(0, "pbu"), f.call(0, "bats")], "%.1f (%.1f)" % [f.call(1, "pbu"), f.call(1, "bats")]])
 	rows.append(["Field goals", "%.1f/%.1f" % [f.call(0, "fg"), f.call(0, "fg_att")], "%.1f/%.1f" % [f.call(1, "fg"), f.call(1, "fg_att")]])
@@ -3381,7 +3382,7 @@ func _rush_line(s: Dictionary, n: int) -> String:
 
 func _rate(s: Dictionary, a: String, b: String) -> String:
 	var d := float(s.get(b, 0))
-	return "-" if d == 0 else "%.0f%%" % (100.0 * float(s.get(a, 0)) / d)
+	return "-" if d == 0 else "%d/%d (%.0f%%)" % [int(s.get(a, 0)), int(d), 100.0 * float(s.get(a, 0)) / d]
 
 
 ## The rules that did the work, per side: the coach's and the busiest brain rules.
