@@ -57,7 +57,7 @@ func _init() -> void:
 							bd = minf(bd, d.pos.distance_to(rp.pos))
 						if slot.begins_with("WR"):
 							best_any = maxf(best_any, bd)
-						if slot == who:
+						if (slot == who or (OS.get_environment("DIAGWR") != "" and slot.begins_with("WR"))):
 							if bd >= 5.0 and OS.get_environment("DIAG") == nm and i < 40:
 								var nd := ""
 								var ndd := 1e9

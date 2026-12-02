@@ -456,12 +456,60 @@ func _line_up() -> void:
 			p.pos = p.pos.lerp(Vector2(p.zone_anchor.x * 0.8, minf(5.0, maxf(to_goal - 0.5, 1.0))), 0.7)
 		p.pos.x = clampf(p.pos.x, -SIDELINE + 0.8, SIDELINE - 0.8)
 		p.hist = [p.pos]
+	_account_for_receivers()
 	for p: P in off:
 		if String(p.assign.get("kind", "")) == "route":
 			_build_route(p)
 	var qb: P = by_slot["o:QB"]
 	if String(qb.assign.get("kind", "")) == "pass":
 		reads = qb.assign["reads"]
+
+
+## Every receiver is somebody's: a defense with no underneath zones (man, or a blitz behind
+## man) that leaves a wide receiver or tight end without a man on him has the nearest
+## blitzer stay home and take him ("hot" coverage) - or, failing one, the nearest safety.
+## A short pass to a man nobody is on would otherwise run forever.
+func _account_for_receivers() -> void:
+	var manned := {}
+	for d: P in dfn:
+		if d.cover != null:
+			manned[d.cover] = true
+	for o: P in off:
+		if not (o.group in ["WR", "TE"]) or manned.has(o) or String(o.assign.get("kind", "")) != "route":
+			continue
+		# a zone over his side counts: an underneath zone (or a corner's deep zone) within reach
+		var watched := false
+		for d: P in dfn:
+			if String(d.assign.get("kind", "")) != "zone":
+				continue
+			var deep_z := DEEP_ZONES.has(String(d.assign.get("zone", "")))
+			if (not deep_z or d.group == "CB") and absf(d.zone_anchor.x - o.pos.x) < (7.0 if not deep_z else 5.0):
+				watched = true
+				break
+		if watched:
+			continue
+		var best: P = null
+		var bd := INF
+		for pass_n in 3:
+			for d: P in dfn:
+				if d.group == "DL" or d.cover != null:
+					continue
+				var k := String(d.assign.get("kind", ""))
+				var zd := k == "zone" and DEEP_ZONES.has(String(d.assign.get("zone", "")))
+				if (pass_n == 0 and k != "blitz") or (pass_n == 1 and not (k == "zone" and not zd)) or (pass_n == 2 and not zd):
+					continue
+				var dd := absf(d.pos.x - o.pos.x) + 0.3 * absf(d.pos.y - o.pos.y)
+				if dd < bd:
+					bd = dd
+					best = d
+			if best != null and bd < 14.0 + 6.0 * pass_n:
+				break
+			best = null
+			bd = INF
+		if best != null:
+			best.assign = {"kind": "man", "on": o.slot, "stay_home": true}
+			best.cover = o
+			manned[o] = true
 
 
 ## Route waypoints, absolute. "Out" means toward the near sideline.
