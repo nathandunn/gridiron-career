@@ -3718,6 +3718,23 @@ func _cloud_section(box: Container) -> void:
 	var cs := CloudSave.me
 	if cs == null:
 		return
+	_section(box, "Google account")
+	if cs.email != "":
+		box.add_child(_label("Signed in as %s - your career goes with you to any device you sign in on." % cs.email, fs - 1, GOOD))
+		box.add_child(_button("Sign out on this device", func():
+			cs.sign_out()
+			open_settings()))
+	elif CloudSave.can_sign_in():
+		box.add_child(_label("Sign in to keep your career with your Google account and play it on any machine.", fs - 2, Color(0.75, 0.8, 0.85)))
+		box.add_child(_label("The first device you sign in on brings its career; signing in on another device loads that career there.", fs - 3, Color(0.7, 0.72, 0.75)))
+		var gmsg := _label("", fs - 2, Color(1.0, 0.6, 0.5))
+		box.add_child(_primary(_button("Sign in with Google", func():
+			gmsg.text = "Waiting for Google..."
+			cs.sign_in(func(ok: bool, m: String):
+				gmsg.text = m
+				if ok and cs.email != "" and is_instance_valid(gmsg):
+					toast("SIGNED IN\n" + cs.email, 2.0))), fs))
+		box.add_child(gmsg)
 	_section(box, "Cloud save")
 	var code := cs.ensure_code()
 	box.add_child(_label("Your save code: %s" % code, fs + 2, YELLOW))

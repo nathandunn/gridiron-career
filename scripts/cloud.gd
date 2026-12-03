@@ -19,6 +19,9 @@ static var me: CloudSave = null
 var code := ""
 var last_sync := 0            # unix time the cloud last took (or gave) a save
 var status := ""              # "saved", "saving", "offline", "loaded", ...
+var email := ""               # the Google account this career is kept with ("" if none)
+var _signing := false
+var _sign_done := Callable()
 var _due := -1.0
 var _busy := false
 var _http: HTTPRequest
@@ -40,6 +43,7 @@ func _ready() -> void:
 	if cf.load(CFG) == OK:
 		code = String(cf.get_value("cloud", "code", ""))
 		last_sync = int(cf.get_value("cloud", "last_sync", 0))
+		email = String(cf.get_value("cloud", "email", ""))
 	# a save code in the address (?save=CODE): that career is the one to play
 	var from_url := _url_code()
 	if from_url != "" and from_url != code:
@@ -50,6 +54,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _signing:
+		_poll_sign_in()
 	if _due >= 0.0:
 		_due -= delta
 		if _due < 0.0:
@@ -118,6 +124,7 @@ func _store() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("cloud", "code", code)
 	cf.set_value("cloud", "last_sync", last_sync)
+	cf.set_value("cloud", "email", email)
 	cf.save(CFG)
 
 
@@ -224,3 +231,75 @@ func status_text() -> String:
 	var ago := int(Time.get_unix_time_from_system()) - last_sync
 	var t := "just now" if ago < 60 else ("%d min ago" % (ago / 60) if ago < 3600 else ("%d h ago" % (ago / 3600) if ago < 86400 else "%d days ago" % (ago / 86400)))
 	return "Saved to the cloud %s." % t
+
+
+
+## ---- Google sign-in ---------------------------------------------------------------------------
+## Sign in on any device and the career follows: the first device to sign in links its save
+## code to the Google account; on any other device, signing in loads that career.
+
+static func can_sign_in() -> bool:
+	return OS.has_feature("web")
+
+
+## Put up Google's sign-in button. `done` gets (ok, message).
+func sign_in(done := Callable()) -> void:
+	if not can_sign_in():
+		if done.is_valid():
+			done.call(false, "Google sign-in works in the browser version.")
+		return
+	_sign_done = done
+	_signing = true
+	JavaScriptBridge.eval("window.gcAuth && gcAuth.show()", true)
+
+
+func _poll_sign_in() -> void:
+	var st: Variant = JavaScriptBridge.eval("window.gcAuth ? gcAuth.state : ''", true)
+	if not (st is String):
+		return
+	if st == "cancelled" or st == "failed":
+		_signing = false
+		JavaScriptBridge.eval("gcAuth.state = ''", true)
+		if _sign_done.is_valid():
+			_sign_done.call(false, "Not signed in.")
+		return
+	if st != "done":
+		return
+	_signing = false
+	JavaScriptBridge.eval("gcAuth.state = ''", true)
+	var cred := String(JavaScriptBridge.eval("gcAuth.take()", true))
+	var http := HTTPRequest.new()
+	http.timeout = 20.0
+	add_child(http)
+	http.request_completed.connect(_signed_in.bind(http), CONNECT_ONE_SHOT)
+	var body := JSON.stringify({"credential": cred, "code": ensure_code()})
+	if http.request(_site() + "/api/save/auth/google", ["Content-Type: application/json"], HTTPClient.METHOD_POST, body) != OK:
+		http.queue_free()
+		if _sign_done.is_valid():
+			_sign_done.call(false, "Couldn't reach the save server.")
+
+
+func _signed_in(result: int, rc: int, _h: PackedStringArray, b: PackedByteArray, http: HTTPRequest) -> void:
+	http.queue_free()
+	var d: Variant = JSON.parse_string(b.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null
+	if rc != 200 or not (d is Dictionary):
+		if _sign_done.is_valid():
+			_sign_done.call(false, "Google sign-in wasn't accepted." if rc == 401 else "Couldn't reach the save server.")
+		return
+	email = String(d.get("email", ""))
+	var acct := String(d.get("code", ""))
+	_store()
+	if acct != "" and acct != code:
+		# this account's career lives under another code: play that one here
+		if _sign_done.is_valid():
+			_sign_done.call(true, "Signed in as %s - loading your career..." % email)
+		load_code(acct)
+		return
+	queue()          # this device's career is the account's: make sure the cloud has the newest
+	if _sign_done.is_valid():
+		_sign_done.call(true, "Signed in as %s. Your career goes with you now." % email)
+
+
+func sign_out() -> void:
+	email = ""
+	_store()

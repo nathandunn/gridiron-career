@@ -3,6 +3,11 @@
 
     GET  /api/save/<CODE>   -> the newest save (404 if none)
     PUT  /api/save/<CODE>   -> store it (a JSON career, up to 8 MB)
+    POST /api/save/auth/google {"credential": <Google ID token>, "code": <this device's code>}
+         -> {"email", "code"}: the save code that belongs to that Google account. The first
+         sign-in links the device's code to the account; every sign-in after (any device)
+         gets that code back, so the career follows the account. The token is checked with
+         Google (aud must be our client id); only the account's id and email are kept.
 
 A save code is three groups of four letters/digits (see scripts/cloud.gd); it is the only key
 and nothing about the player is kept. Saves live in DATA (a host folder, so they outlive
@@ -17,11 +22,16 @@ import os
 import re
 import tempfile
 import time
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DATA = os.environ.get("SAVES_DIR", "/data")
 KEEP = 10
 MAX = 8 * 1024 * 1024
+CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "654629507592-9mbfnndsh18ojvmeusc39uvje7legdjd.apps.googleusercontent.com")
+ACCOUNTS = os.path.join(DATA, "accounts.json")
+CODE_ONLY = re.compile(r"^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$")
 CODE = re.compile(r"^/api/save/([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4})$")
 
 
@@ -78,8 +88,57 @@ class Handler(BaseHTTPRequestHandler):
         os.replace(tmp, p)
         self._send(200, json.dumps({"ok": True, "at": int(time.time())}).encode())
 
+    def do_POST(self):
+        if self.path.split("?")[0] != "/api/save/auth/google":
+            return self._send(404, b'{"error":"no such thing"}')
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 16384:
+            return self._send(400, b'{"error":"bad request"}')
+        try:
+            req = json.loads(self.rfile.read(n))
+            cred = str(req.get("credential", ""))
+            dev_code = str(req.get("code", ""))
+        except Exception:
+            return self._send(400, b'{"error":"bad request"}')
+        who = google_identity(cred)
+        if who is None:
+            return self._send(401, b'{"error":"sign-in not accepted"}')
+        sub, email = who
+        accts = {}
+        if os.path.exists(ACCOUNTS):
+            with open(ACCOUNTS) as f:
+                accts = json.load(f)
+        a = accts.get(sub, {})
+        if not a.get("code") and CODE_ONLY.match(dev_code):
+            a["code"] = dev_code            # the first device to sign in brings its career
+        a["email"] = email
+        accts[sub] = a
+        os.makedirs(DATA, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=DATA)
+        with os.fdopen(fd, "w") as f:
+            json.dump(accts, f)
+        os.replace(tmp, ACCOUNTS)
+        self._send(200, json.dumps({"email": email, "code": a.get("code", "")}).encode())
+
     def log_message(self, fmt, *args):
         pass
+
+
+def google_identity(cred):
+    """(sub, email) if Google vouches for this ID token and it was issued to our client."""
+    if not cred or len(cred) > 4096:
+        return None
+    try:
+        url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + urllib.parse.quote(cred)
+        with urllib.request.urlopen(url, timeout=10) as r:
+            t = json.loads(r.read())
+    except Exception:
+        return None
+    if t.get("aud") != CLIENT_ID or t.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        return None
+    if int(t.get("exp", 0)) < time.time() or not t.get("sub"):
+        return None
+    return t["sub"], t.get("email", "")
 
 
 if __name__ == "__main__":
