@@ -50,6 +50,8 @@ $GODOT --headless --main-pack dist/index.pck --quit-after 150
 
 # the home-screen app manifest (Share > Add to Home Screen opens it full screen, like an app)
 cp web/manifest.json dist/manifest.json
+# Google sign-in runs on a page of its own, outside cross-origin isolation (headers.caddy)
+cp web/signin.html dist/signin.html
 
 # pre-compress the big three; keep only the .gz
 for f in dist/index.wasm dist/index.js dist/index.pck; do

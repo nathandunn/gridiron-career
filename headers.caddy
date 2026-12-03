@@ -10,5 +10,10 @@
 # Everything the page fetches is same-origin, so require-corp costs nothing
 # here. There are no third-party embeds, no analytics and no external fonts;
 # adding any would need a Cross-Origin-Resource-Policy on the other end.
-header Cross-Origin-Opener-Policy "same-origin"
-header Cross-Origin-Embedder-Policy "require-corp"
+#
+# Except /signin.html: Google sign-in can't run under these (COEP blocks its button iframe and
+# COOP same-origin cuts off its popup), so it has a page of its own outside the isolation, and
+# hands the ID token back to the game tab over a same-origin BroadcastChannel (web/signin.html).
+@isolated not path /signin.html
+header @isolated Cross-Origin-Opener-Policy "same-origin"
+header @isolated Cross-Origin-Embedder-Policy "require-corp"

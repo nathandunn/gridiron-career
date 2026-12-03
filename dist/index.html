@@ -139,33 +139,40 @@ body {
 			#g-signin.on { display: flex; }
 			#g-signin button { background: none; border: 1px solid #3a4456; color: #c8d0dc; border-radius: 10px;
 				padding: 8px 18px; font: 600 14px system-ui, sans-serif; }
+			#g-signin a#g-signin-go { background: #f5b82e; color: #0a0e16; border-radius: 999px; padding: 12px 26px;
+				font: 700 16px system-ui, sans-serif; text-decoration: none; }
+			#g-signin .g-note { font: 500 13px system-ui, sans-serif; color: #9aa4b4; }
 		</style>
-		<script src="https://accounts.google.com/gsi/client" async></script>
 		<script>
-		// Google sign-in for the game: gcAuth.show() puts up Google's own button; when the person
-		// signs in, the ID token waits in gcAuth.cred for the game to collect (and send to the
-		// save server, which checks it with Google).
+		// Google sign-in for the game. This page is cross-origin isolated (headers.caddy), which
+		// Google's button and popup can't work under, so sign-in happens on /signin.html (left out
+		// of the isolation) in a tab opened by a real tap on the link below. That page hands the
+		// ID token back over a same-origin BroadcastChannel / localStorage; it waits in
+		// gcAuth.cred for the game to collect (and send to the save server, which checks it with
+		// Google). The game only ever calls show(), cancel(), take() and reads state.
 		window.gcAuth = {
 			cred: "", state: "",
-			clientId: "654629507592-9mbfnndsh18ojvmeusc39uvje7legdjd.apps.googleusercontent.com",
 			show: function () {
-				var box = document.getElementById("g-signin");
-				box.classList.add("on");
+				document.getElementById("g-signin").classList.add("on");
 				this.state = "open";
-				var self = this;
-				var tryRender = function () {
-					if (!(window.google && google.accounts && google.accounts.id)) { setTimeout(tryRender, 200); return; }
-					google.accounts.id.initialize({ client_id: self.clientId, callback: function (r) {
-						self.cred = r.credential || ""; self.state = self.cred ? "done" : "failed"; box.classList.remove("on"); } });
-					var slot = document.getElementById("g-signin-btn");
-					slot.innerHTML = "";
-					google.accounts.id.renderButton(slot, { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" });
-				};
-				tryRender();
 			},
 			cancel: function () { document.getElementById("g-signin").classList.remove("on"); this.state = "cancelled"; },
-			take: function () { var c = this.cred; this.cred = ""; return c; }
+			take: function () { var c = this.cred; this.cred = ""; return c; },
+			_got: function (m) {
+				// only while the game is asking, and only a fresh token (they last an hour; 5 min is plenty)
+				if (this.state !== "open" || !m || !m.cred || Date.now() - (m.t || 0) > 300000) return;
+				this.cred = m.cred; this.state = "done";
+				try { localStorage.removeItem("gc-auth-cred"); } catch (e) {}
+				document.getElementById("g-signin").classList.remove("on");
+			},
+			_check: function () {
+				try { var s = localStorage.getItem("gc-auth-cred"); if (s) this._got(JSON.parse(s)); } catch (e) {}
+			}
 		};
+		try { new BroadcastChannel("gc-auth").onmessage = function (e) { gcAuth._got(e.data); }; } catch (e) {}
+		window.addEventListener("storage", function (e) { if (e.key === "gc-auth-cred") gcAuth._check(); });
+		window.addEventListener("focus", function () { gcAuth._check(); });
+		document.addEventListener("visibilitychange", function () { if (!document.hidden) gcAuth._check(); });
 		</script>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
@@ -173,7 +180,9 @@ body {
 	</head>
 	<body>
 		<div id="g-signin"><div>Sign in to keep your career with your Google account</div>
-			<div id="g-signin-btn"></div><button onclick="gcAuth.cancel()">Not now</button></div>
+			<a id="g-signin-go" href="/signin.html" target="_blank">Sign in with Google</a>
+			<div class="g-note">It opens in a new tab - come back here when you're signed in.</div>
+			<button onclick="gcAuth.cancel()">Not now</button></div>
 		<div id="turn-back"><b>TURN YOUR PHONE UPRIGHT</b><span>Gridiron Career plays in portrait.</span></div>
 		<!--
 		  Back to apps: the shared snippet from hub-orchestrator/snippets, as a
