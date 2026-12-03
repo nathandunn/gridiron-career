@@ -131,11 +131,49 @@ body {
 				#turn-back b { font: italic 800 28px system-ui, sans-serif; letter-spacing: .02em; color: #f5b82e; }
 			}
 		</style>
+		<style>
+			/* the Google sign-in, over the game while it's asked for */
+			#g-signin { display: none; position: fixed; inset: 0; z-index: 9000; background: rgba(6,9,14,.82);
+				align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+				color: #eef2f8; font: 600 16px system-ui, sans-serif; text-align: center; padding: 24px; }
+			#g-signin.on { display: flex; }
+			#g-signin button { background: none; border: 1px solid #3a4456; color: #c8d0dc; border-radius: 10px;
+				padding: 8px 18px; font: 600 14px system-ui, sans-serif; }
+		</style>
+		<script src="https://accounts.google.com/gsi/client" async></script>
+		<script>
+		// Google sign-in for the game: gcAuth.show() puts up Google's own button; when the person
+		// signs in, the ID token waits in gcAuth.cred for the game to collect (and send to the
+		// save server, which checks it with Google).
+		window.gcAuth = {
+			cred: "", state: "",
+			clientId: "654629507592-9mbfnndsh18ojvmeusc39uvje7legdjd.apps.googleusercontent.com",
+			show: function () {
+				var box = document.getElementById("g-signin");
+				box.classList.add("on");
+				this.state = "open";
+				var self = this;
+				var tryRender = function () {
+					if (!(window.google && google.accounts && google.accounts.id)) { setTimeout(tryRender, 200); return; }
+					google.accounts.id.initialize({ client_id: self.clientId, callback: function (r) {
+						self.cred = r.credential || ""; self.state = self.cred ? "done" : "failed"; box.classList.remove("on"); } });
+					var slot = document.getElementById("g-signin-btn");
+					slot.innerHTML = "";
+					google.accounts.id.renderButton(slot, { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" });
+				};
+				tryRender();
+			},
+			cancel: function () { document.getElementById("g-signin").classList.remove("on"); this.state = "cancelled"; },
+			take: function () { var c = this.cred; this.cred = ""; return c; }
+		};
+		</script>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
 	</head>
 	<body>
+		<div id="g-signin"><div>Sign in to keep your career with your Google account</div>
+			<div id="g-signin-btn"></div><button onclick="gcAuth.cancel()">Not now</button></div>
 		<div id="turn-back"><b>TURN YOUR PHONE UPRIGHT</b><span>Gridiron Career plays in portrait.</span></div>
 		<!--
 		  Back to apps: the shared snippet from hub-orchestrator/snippets, as a
@@ -165,7 +203,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1288304,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1290768,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
