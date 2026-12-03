@@ -54,6 +54,9 @@
     if (!(window.google && google.accounts && google.accounts.id)) { setTimeout(render, 200); return; }
     google.accounts.id.initialize({
       client_id: CLIENT_ID,
+      // FedCM (Chrome, Edge): the browser's own sign-in sheet, no popup window to get lost
+      use_fedcm_for_button: true,
+      use_fedcm_for_prompt: true,
       callback: function (r) {
         if (r && r.credential) handOver(r.credential);
         else say("Google didn't sign you in. Try again.", true);
@@ -61,6 +64,11 @@
     });
     google.accounts.id.renderButton(document.getElementById("btn"),
       { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" });
+  }
+  // this page must NOT be cross-origin isolated, or Google's popup comes back to a blank tab
+  if (window.crossOriginIsolated) {
+    say("This page is still being sent the game's isolation headers (COOP/COEP), so Google can't " +
+        "finish signing in. The hub's Caddy block needs reloading: run deploy.sh for gridiron-career.", true);
   }
   render();
 })();
