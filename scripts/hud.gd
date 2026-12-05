@@ -1938,6 +1938,10 @@ func open_special(g: Game, team: int, kind: String, coach_pick: String) -> void:
 				continue
 			var title := "Take a knee" if c == "fair" and deep else ("Fair catch" if c == "fair" else String(Game.RETURNS[c]))
 			grid.add_child(_text_card(cw, title, subs[c], c == coach_pick, func(): main.pick_made("return", c)))
+		if Career.loaded and team == 0 and not Career.exhibition():
+			# who fields it: change him here (hurt, or you'd rather someone else)
+			var rk := "kick" if String(rd.get("kind", "")) == "kickoff" else "punt"
+			_returner_pick(box, rk, func(): open_special(g, team, kind, coach_pick))
 
 
 func _play_subline(p: Play) -> String:
@@ -3153,7 +3157,7 @@ func _plan_card(box: Control) -> void:
 
 
 ## Pick who returns kicks / punts: anyone healthy who can carry it (starters first, then the bench).
-func _returner_pick(box: Control, kind: String) -> void:
+func _returner_pick(box: Control, kind: String, after := Callable()) -> void:
 	var tm := Career.team(0)
 	var cands: Array = []
 	for s in tm["starters"]:
@@ -3198,10 +3202,15 @@ func _returner_pick(box: Control, kind: String) -> void:
 		if String(r["id"]) == cur:
 			ob.select(ob.item_count - 1)
 	ob.item_selected.connect(func(i: int):
-		var rr: Dictionary = tm.get("returners", {})
-		rr[kind] = String(ob.get_item_metadata(i))
-		tm["returners"] = rr
-		Career.save())
+		# the same dictionary the game in progress reads, so a change mid-game takes at once
+		if not tm.has("returners"):
+			tm["returners"] = {}
+		(tm["returners"] as Dictionary)[kind] = String(ob.get_item_metadata(i))
+		if main.game != null and main.game.teams[0].has("roster"):
+			main.game.teams[0]["returners"] = tm["returners"]
+		Career.save()
+		if after.is_valid():
+			after.call())
 	row.add_child(ob)
 
 
@@ -4470,6 +4479,11 @@ func open_injuries(slots: Array) -> void:
 				choice.call(cd, "Emergency junk (purse empty, nobody on the bench)", -1, func(): main.injury_choice(s, "emergency"))
 		# or anyone healthy off the bench, from any position - his own kind first
 		_bench_subs(cd, tm, s, choice)
+	if Career.loaded and not Career.exhibition():
+		# a broken returner (or any change of mind): who fields kicks and punts from here on
+		var rc := _card(box, "Returners")
+		for rk in ["kick", "punt"]:
+			_returner_pick(rc, rk)
 
 
 func _bench_subs(cd: Control, tm: Dictionary, s: String, choice: Callable) -> void:
