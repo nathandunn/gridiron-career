@@ -68,6 +68,52 @@ static func _parts_only() -> void:
 	save()
 
 
+## ---- starred plays: cards you liked, kept (as their play text) to be dealt again -------------
+
+static func starred(side: String) -> Array:
+	ensure()
+	return ((data.get("starred", {}) as Dictionary).get(side, []) as Array)
+
+
+static func is_starred(side: String, name: String) -> bool:
+	for c in starred(side):
+		if String(c.get("name", "")) == name:
+			return true
+	return false
+
+
+## Star it, or take its star off. Returns whether it's starred now.
+static func toggle_star(side: String, card: Dictionary) -> bool:
+	ensure()
+	if not data.has("starred"):
+		data["starred"] = {"offense": [], "defense": []}
+	var list: Array = (data["starred"] as Dictionary).get(side, [])
+	var nm := String((card["play"] as Play).name)
+	for i in list.size():
+		if String(list[i].get("name", "")) == nm:
+			list.remove_at(i)
+			data["starred"][side] = list
+			save()
+			return false
+	list.append({"name": nm, "text": String(card.get("text", ""))})
+	data["starred"][side] = list
+	save()
+	return true
+
+
+static func stars_only(side: String) -> bool:
+	ensure()
+	return bool((data.get("stars_only", {}) as Dictionary).get(side, false))
+
+
+static func set_stars_only(side: String, on: bool) -> void:
+	ensure()
+	if not data.has("stars_only"):
+		data["stars_only"] = {}
+	data["stars_only"][side] = on
+	save()
+
+
 ## The save's schema. A save keeps across game updates as long as this number is the same:
 ## new fields get filled in by the migrations below, nothing is lost. Raise it only when a
 ## change can't be carried over (a field changes meaning, a constraint the old data breaks) -
@@ -1703,12 +1749,24 @@ static func new_season() -> void:
 
 ## A career starts level: four new teams drafted the same way (no upgrades fitted), evened out
 ## with parts so each has the same average starter rating, and $5,000 apiece to spend. Later
-## seasons keep every club as it is - its robots, parts, damage and purse - and add $5,000.
+## seasons keep every club as it is - its robots, parts, damage and purse. No money comes with a
+## new season: only the championship game pays - $500 to the side that loses it, $1,000 to the
+## champion.
 const SEASON_MONEY := 5000
+const FINAL_LOSER_PRIZE := 500
+static func _commas(n: int) -> String:
+	var t := str(absi(n))
+	var out := ""
+	while t.length() > 3:
+		out = "," + t.right(3) + out
+		t = t.left(t.length() - 3)
+	return ("-" if n < 0 else "") + t + out
+
+const CHAMPION_PRIZE := 1000
 
 
 ## The next season: the same four clubs with the same robots (unless traded or scrapped), records
-## cleared, $5,000 more each; the rivals spend theirs before week 1. No levelling.
+## cleared, purses as they were; the rivals spend theirs before week 1. No levelling.
 static func next_season() -> void:
 	ensure()
 	var sn := season()
@@ -1718,10 +1776,8 @@ static func next_season() -> void:
 	data["last_champion"] = String(sn.get("champion", ""))
 	var clubs: Array = sn["clubs"]
 	data["mode"] = "season"
-	add_money(0, SEASON_MONEY)
 	for c in clubs:
 		c["rec"] = {"w": 0, "l": 0, "t": 0, "pf": 0, "pa": 0}
-		c["money"] = int(c.get("money", 0)) + SEASON_MONEY
 	data["season"] = {"week": 1, "clubs": clubs, "you": {"w": 0, "l": 0, "t": 0, "pf": 0, "pa": 0}, "results": [], "champion": ""}
 	data["mode"] = "season"
 	for ci in clubs.size():
@@ -1865,6 +1921,12 @@ static func finish_week(g: Game) -> Array:
 		sn["champion"] = String(data["teams"][0]["name"]) if mine > theirs else String(opp["name"])
 		sn["results"].append("Championship: %s %d - %d %s%s" % [data["teams"][0]["name"], g.score[0], g.score[1], opp["name"], ot])
 		lines.append("CHAMPIONS: %s%s!" % [sn["champion"], ot])
+		# the championship pays: the champion $1,000, the side that lost it $500
+		var won := mine > theirs
+		add_money(0, CHAMPION_PRIZE if won else FINAL_LOSER_PRIZE)
+		var oc: Dictionary = (sn["clubs"] as Array)[int(sn["opp"])]
+		oc["money"] = int(oc.get("money", 0)) + (FINAL_LOSER_PRIZE if won else CHAMPION_PRIZE)
+		lines.append("Prize money: $%s to you." % _commas(CHAMPION_PRIZE if won else FINAL_LOSER_PRIZE))
 		_awards(games, "Championship game")
 		sn["week"] = wk + 1
 		restock()
@@ -1938,6 +2000,8 @@ static func finish_week(g: Game) -> Array:
 				else:
 					sb += 1
 			sn["champion"] = String(ca["name"]) if sa > sb else String(cb["name"])
+			ca["money"] = int(ca.get("money", 0)) + (CHAMPION_PRIZE if sa > sb else FINAL_LOSER_PRIZE)
+			cb["money"] = int(cb.get("money", 0)) + (FINAL_LOSER_PRIZE if sa > sb else CHAMPION_PRIZE)
 			sn["results"].append("Championship: %s %d - %d %s%s" % [ca["name"], og.score[0], og.score[1], cb["name"], ot])
 			lines.append("You missed the championship game. %s %d - %d %s%s: CHAMPIONS %s" % [ca["name"], og.score[0], og.score[1], cb["name"], ot, sn["champion"]])
 			_awards([[og, ca, cb]], "Championship game")

@@ -187,8 +187,10 @@ func _ready() -> void:
 				_aud_ready = _offer_audible(snap0) or true
 				_aud_snap = snap0
 				_start_snap(snap0)
-				if String(args.get("show", "panel")) == "panel":
+				if String(args.get("show", "panel")) in ["panel", "all"]:
 					audible_pressed()
+				if String(args.get("show", "panel")) == "all":
+					audible_all()
 			"nav3":
 				# Teams -> Roster -> a robot: the trail and the Back labels
 				hud.open_teams()
@@ -743,7 +745,7 @@ func new_game(start := true) -> void:
 	if view != null:
 		view.clear_debris()
 	if Career.loaded and not start and not Career.exhibition() and Career.season_over():
-		Career.next_season()     # the season is done: the next one starts now, $5,000 more to spend before kickoff
+		Career.next_season()     # the season is done: the next one starts now, purses as they were (only the championship game pays)
 	if Career.loaded:
 		coaches[1] = Career.opponent_coach()     # this week's rival club (or the exhibition side)
 		defenses[1] = Career.opponent_defense()
@@ -804,7 +806,7 @@ func _open_picker(side: String) -> void:
 	_picking_side = side
 	_skip_drive = false
 	_phase = "picking"
-	var hand := PlayGen.hand(game.rng, side, HAND, game.to_go)
+	var hand := _deal(side)
 	var team: int = game.poss if side == "offense" else 1 - game.poss
 	var coach := game.coach_suggest(side == "offense", hand)
 	_hand = hand
@@ -841,8 +843,9 @@ var _aud_hand: Array = []
 var _aud_side := ""
 var _aud_team := -1
 var _aud_ready := false
-## How long (real seconds) the "Audible?" button stays up before the snap.
-const AUDIBLE_WINDOW := 1.0
+## How long (real seconds) the audible window stays up before the snap: 2 s (it was 1 s), the
+## same at any game speed. Tap anywhere on the field to audible, or GO to snap it now.
+const AUDIBLE_WINDOW := 2.0
 var _aud_look := 0.0
 
 
@@ -888,6 +891,25 @@ func audible_pressed() -> void:
 	hud.open_audible(game, _aud_team, _aud_side, _aud_snap, _aud_hand, game.coach_suggest(_aud_side == "offense", _aud_hand))
 
 
+## GO in the audible window: no check, snap it now.
+func audible_go() -> void:
+	if _phase != "presnap":
+		return
+	_aud_look = 0.0
+	_aud_ready = false
+	hud.show_audible_button(false)
+
+
+## From the audible screen: the whole hand of plays, graded, with the coach's pick - checking
+## into any of them is the audible.
+func audible_all() -> void:
+	if _phase != "audible":
+		return
+	var full := _deal(_aud_side)
+	hud.close_overlay(false)
+	hud.open_picker(game, _aud_team, _aud_side, full, game.coach_suggest(_aud_side == "offense", full))
+
+
 ## The person's answer: `card` to check into it, or {} to keep the call.
 func audible_made(card: Dictionary) -> void:
 	hud.show_resume(false, "")
@@ -902,13 +924,42 @@ func audible_made(card: Dictionary) -> void:
 
 
 func pick_made(kind: String, value: Variant) -> void:
+	if _phase == "audible":
+		# a card from the full hand on the audible screen: that's the check (a kick isn't one)
+		audible_made(value if value is Dictionary else {})
+		return
 	hud.show_resume(false, "")
 	_choice[kind] = value
 	hud.close_overlay()
 	_next()
 
 
+## The hand to choose from: new cards - or, with "Starred plays only" on, your starred plays
+## (up to a hand of them, shuffled).
+func _deal(side: String) -> Array:
+	if Career.loaded and Career.stars_only(side) and not Career.starred(side).is_empty():
+		var pool: Array = Career.starred(side).duplicate()
+		for i in range(pool.size() - 1, 0, -1):
+			var j := game.rng.randi() % (i + 1)
+			var tmp = pool[i]
+			pool[i] = pool[j]
+			pool[j] = tmp
+		var out: Array = []
+		for c in pool:
+			var p := Play.parse(String(c.get("text", "")))
+			if p.errors.is_empty():
+				out.append({"text": String(c["text"]), "play": p})
+			if out.size() >= HAND:
+				break
+		if not out.is_empty():
+			return out
+	return PlayGen.hand(game.rng, side, HAND, game.to_go)
+
+
 func redeal(side: String) -> void:
+	if _phase == "audible":
+		audible_all()
+		return
 	hud.close_overlay()
 	_open_picker(side)
 

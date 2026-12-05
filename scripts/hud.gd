@@ -602,24 +602,53 @@ var _aud_btn: Button = null
 var _aud_toggle: Button = null
 
 
-## The pre-snap "Audible?" button (only while there is time to check out of the call).
+var _aud_catch: Button = null
+var _aud_go: Button = null
+var _aud_row: HBoxContainer = null
+
+
+## The audible window before the snap: tap anywhere on the field to audible, GO to snap it now.
+## The count shows it's the same two seconds at any speed.
 func show_audible_button(on: bool) -> void:
 	if _aud_btn == null:
-		_aud_btn = _button("Audible?", func(): main.audible_pressed())
-		_aud_btn.add_theme_font_size_override("font_size", fs + 6)
+		# the whole field is the button (not the control bar under it)
+		_aud_catch = Button.new()
+		_aud_catch.flat = true
+		_aud_catch.focus_mode = Control.FOCUS_NONE
+		var clear := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			_aud_catch.add_theme_stylebox_override(st, clear)
+		_aud_catch.pressed.connect(func(): main.audible_pressed())
+		_root.add_child(_aud_catch)
+		_aud_btn = _button("Tap to audible  2.0", func(): main.audible_pressed())
+		_aud_btn.add_theme_font_size_override("font_size", fs + 4)
 		_aud_btn.add_theme_color_override("font_color", YELLOW)
-		_root.add_child(_aud_btn)
-	_aud_btn.visible = on
+		_aud_btn.custom_minimum_size = Vector2(220, 0)
+		_aud_go = _primary(_button("GO", func(): main.audible_go()), fs + 6)
+		_aud_go.custom_minimum_size = Vector2(110, 0)
+		_aud_row = HBoxContainer.new()
+		_aud_row.add_theme_constant_override("separation", 12)
+		_aud_row.add_child(_aud_btn)
+		_aud_row.add_child(_aud_go)
+		_root.add_child(_aud_row)
+	_aud_catch.visible = on
+	_aud_row.visible = on
 	if on:
-		_aud_btn.reset_size()
 		var vp := get_viewport().get_visible_rect().size
-		_aud_btn.position = Vector2((vp.x - _aud_btn.size.x) * 0.5, vp.y * 0.62)
+		_aud_catch.position = Vector2(0, 0)
+		_aud_catch.size = Vector2(vp.x, vp.y - _bar_h() - 24.0)
+		_aud_row.reset_size()
+		_aud_row.position = Vector2((vp.x - _aud_row.get_combined_minimum_size().x) * 0.5, vp.y * 0.62)
+		_root.move_child(_aud_catch, -1)
+		_root.move_child(_aud_row, -1)
+		if _bar != null:
+			_root.move_child(_bar, -1)
 
 
-## The window ticking down on the button, so it reads as the same one second at any speed.
+## The window ticking down on the button.
 func audible_count(left: float) -> void:
 	if _aud_btn != null and _aud_btn.visible:
-		_aud_btn.text = "Audible?  %.1f" % maxf(left, 0.0)
+		_aud_btn.text = "Tap to audible  %.1f" % maxf(left, 0.0)
 
 
 func show_resume(on: bool, text: String) -> void:
@@ -1760,6 +1789,24 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 		slc.add_child(sl)
 		v.add_child(slc)
 		card.pressed.connect(func(): main.pick_made("off" if side == "offense" else "def", g2))
+		if Career.loaded:
+			# the star: keep this play to be dealt again ("Starred plays only")
+			var sb2 := Button.new()
+			sb2.flat = true
+			sb2.focus_mode = Control.FOCUS_NONE
+			sb2.custom_minimum_size = Vector2(34, 34)
+			sb2.size = Vector2(34, 34)
+			sb2.position = Vector2(w - 40.0, 4.0)
+			var si := StarIcon.new()
+			si.on = Career.is_starred(side, p.name)
+			si.set_anchors_preset(Control.PRESET_FULL_RECT)
+			si.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			sb2.add_child(si)
+			sb2.pressed.connect(func():
+				si.on = Career.toggle_star(side, g2)
+				si.queue_redraw()
+				toast(("STARRED\n" if si.on else "STAR OFF\n") + p.name, 1.0))
+			card.add_child(sb2)
 		return card
 	# the coach's pick big on top (on a phone), the rest two by two
 	var hero := coach_i >= 0 and coach_i < hand.size() and cols == 2
@@ -1787,6 +1834,16 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 	row.add_theme_constant_override("v_separation", 6)
 	box.add_child(row)
 	row.add_child(_button("Deal new plays", func(): main.redeal(side)))
+	if Career.loaded:
+		var ns := Career.starred(side).size()
+		var on := Career.stars_only(side)
+		var stb := _button(("Starred plays only: ON (%d)" if on else "Starred plays only: off (%d)") % ns, func():
+			Career.set_stars_only(side, not on)
+			main.redeal(side))
+		stb.disabled = ns == 0 and not on
+		if on:
+			stb.add_theme_color_override("font_color", MAGENTA)
+		row.add_child(stb)
 	row.add_child(_button("Box score", func(): show_stats(g, "live", {}, func(): open_picker(g, team, side, hand, coach))))
 	_help_head(box, "Reading the cards", "Offense: yellow is the ball carrier's path, light blue the routes, the blue line the line of scrimmage. Defense: shaded areas are zones, dashed lines man coverage, pink arrows blitzers. Each card's letter and % : its chance to gain what you need (or hold them under it) on this down, graded A to F against the whole playbook (a new card is judged by the playbook play it is most like).")
 
@@ -1871,6 +1928,8 @@ func open_audible(g: Game, team: int, side: String, snap: Dictionary, hand: Arra
 		grid.add_child(_text_card(cw, "Check to: %s" % p.name, _play_subline(p), int(coach.get("index", -1)) == i, func(): main.audible_made(card)))
 	if int(coach.get("index", -1)) >= 0:
 		box.add_child(_label("The marked card is the one the coach would pick.", fs - 2, MAGENTA))
+	# or the whole hand, graded, with the coach's pick - as when you call a play
+	box.add_child(_button("All plays, with grades and the coach's pick", func(): main.audible_all()))
 
 
 ## A check the computer made, shown clearly before the snap: who, what they had, what they went to.
@@ -4753,3 +4812,25 @@ func _spend_row(box: Control, t: int, refresh: Callable) -> void:
 		for fk in Career.FOCUS:
 			var fkey: String = fk
 			fr.add_child(_button(String(Career.FOCUS[fkey]["label"]), func(): _open_plan(t, true, fkey, refresh)))
+
+
+
+## A five-pointed star: filled gold when the play is starred, an outline when not.
+class StarIcon extends Control:
+	var on := false
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r1 := minf(size.x, size.y) * 0.42
+		var r2 := r1 * 0.45
+		var pts := PackedVector2Array()
+		for i in 10:
+			var a := -PI / 2.0 + TAU * float(i) / 10.0
+			var r := r1 if i % 2 == 0 else r2
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+		if on:
+			draw_colored_polygon(pts, Color(0.96, 0.72, 0.18))
+		else:
+			draw_colored_polygon(pts, Color(0, 0, 0, 0.35))
+		pts.append(pts[0])
+		draw_polyline(pts, Color(0.96, 0.72, 0.18) if on else Color(0.85, 0.88, 0.92), 1.6, true)
