@@ -862,7 +862,7 @@ func _offer_audible(snap: Dictionary, force := false) -> bool:
 	_aud_team = u
 	_aud_side = "offense" if game.poss == u else "defense"
 	_aud_snap = snap
-	_aud_hand = PlayGen.hand(game.rng, _aud_side, 3, game.to_go)
+	_aud_hand = _deal(_aud_side)
 	return not OS.get_cmdline_user_args().has("--autopick")
 
 
@@ -888,7 +888,7 @@ func audible_pressed() -> void:
 		return
 	hud.show_audible_button(false)
 	_phase = "audible"
-	hud.open_audible(game, _aud_team, _aud_side, _aud_snap, _aud_hand, game.coach_suggest(_aud_side == "offense", _aud_hand))
+	_show_audible()
 
 
 ## GO in the audible window: no check, snap it now.
@@ -900,14 +900,19 @@ func audible_go() -> void:
 	hud.show_audible_button(false)
 
 
-## From the audible screen: the whole hand of plays, graded, with the coach's pick - checking
-## into any of them is the audible.
+## The audible screen: the play-calling screen (same cards, grades, stars and filter), with
+## your call and their look at the top and a big "keep it".
+func _show_audible() -> void:
+	hud.open_picker(game, _aud_team, _aud_side, _aud_hand, game.coach_suggest(_aud_side == "offense", _aud_hand), _aud_snap)
+
+
+## Deal the audible hand again (the filter changed, or "deal new plays").
 func audible_all() -> void:
 	if _phase != "audible":
 		return
-	var full := _deal(_aud_side)
+	_aud_hand = _deal(_aud_side)
 	hud.close_overlay(false)
-	hud.open_picker(game, _aud_team, _aud_side, full, game.coach_suggest(_aud_side == "offense", full))
+	_show_audible()
 
 
 ## The person's answer: `card` to check into it, or {} to keep the call.
@@ -934,10 +939,12 @@ func pick_made(kind: String, value: Variant) -> void:
 	_next()
 
 
-## The hand to choose from: new cards - or, with "Starred plays only" on, your starred plays
-## (up to a hand of them, shuffled).
+## The hand to choose from, by the filter at the top of the play screen: new cards ("all"), the
+## best-graded eight of a deal three times the size ("rec"), or your starred plays ("star",
+## shuffled, up to a hand of them).
 func _deal(side: String) -> Array:
-	if Career.loaded and Career.stars_only(side) and not Career.starred(side).is_empty():
+	var mode := Career.deal_mode(side) if Career.loaded else "all"
+	if mode == "star" and not Career.starred(side).is_empty():
 		var pool: Array = Career.starred(side).duplicate()
 		for i in range(pool.size() - 1, 0, -1):
 			var j := game.rng.randi() % (i + 1)
@@ -953,6 +960,14 @@ func _deal(side: String) -> Array:
 				break
 		if not out.is_empty():
 			return out
+	if mode == "rec":
+		var big := PlayGen.hand(game.rng, side, HAND * 3, game.to_go)
+		var scored: Array = []
+		for c in big:
+			var gd := game.hand_grade(c["play"], side == "offense")
+			scored.append([float(gd.get("p", 0.0)), c])
+		scored.sort_custom(func(a, b): return a[0] > b[0])
+		return scored.slice(0, HAND).map(func(x): return x[1])
 	return PlayGen.hand(game.rng, side, HAND, game.to_go)
 
 
@@ -1328,7 +1343,7 @@ func resume_panel() -> void:
 		"pregame":
 			hud.open_teams(true)
 		"audible":
-			hud.open_audible(game, _aud_team, _aud_side, _aud_snap, _aud_hand, game.coach_suggest(_aud_side == "offense", _aud_hand))
+			_show_audible()
 		"injury":
 			if _broken_mine().is_empty():
 				_next()

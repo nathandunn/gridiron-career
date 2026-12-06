@@ -621,11 +621,11 @@ func show_audible_button(on: bool) -> void:
 		_aud_catch.pressed.connect(func(): main.audible_pressed())
 		_root.add_child(_aud_catch)
 		_aud_btn = _button("Tap to audible  2.0", func(): main.audible_pressed())
-		_aud_btn.add_theme_font_size_override("font_size", fs + 4)
+		_aud_btn.add_theme_font_size_override("font_size", fs + 10)
 		_aud_btn.add_theme_color_override("font_color", YELLOW)
-		_aud_btn.custom_minimum_size = Vector2(220, 0)
-		_aud_go = _primary(_button("GO", func(): main.audible_go()), fs + 6)
-		_aud_go.custom_minimum_size = Vector2(110, 0)
+		_aud_btn.custom_minimum_size = Vector2(250, 78)
+		_aud_go = _primary(_button("GO", func(): main.audible_go()), fs + 14)
+		_aud_go.custom_minimum_size = Vector2(130, 78)
 		_aud_row = HBoxContainer.new()
 		_aud_row.add_theme_constant_override("separation", 12)
 		_aud_row.add_child(_aud_btn)
@@ -1768,11 +1768,26 @@ func _card_style(card: Button, gold: bool) -> void:
 		card.add_theme_stylebox_override(st, sb)
 
 
-func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionary = {}) -> void:
+func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionary = {}, aud: Dictionary = {}) -> void:
 	# the clock and the down are on the scorebug, which stays up over this panel
 	var title: String = ("Call a play" if side == "offense" else "Call a defense") + " · " + String(Team.NAMES[team]) + " " + side
+	if not aud.is_empty():
+		title = "Audible? · " + ("your offense" if side == "offense" else "your defense")
 	var box := _open(title)
 	_roster_btn(team, func(): main.resume_panel())
+	if not aud.is_empty():
+		# the audible: your call and their look, and a big button to keep it
+		var mk := "off_name" if side == "offense" else "def_name"
+		var tk := "def_name" if side == "offense" else "off_name"
+		box.add_child(_label("Their look:  %s" % String(aud[tk]), fs + 2, CYAN))
+		for a in aud.get("audibles", []):
+			if int(a["team"]) != team:
+				box.add_child(_label("They audibled: out of %s into %s (%s)" % [a["from"], a["to"], a["why"]], fs - 1, MAGENTA))
+		var keep := _primary(_button("KEEP IT:  %s" % String(aud[mk]), func(): main.audible_made({})), fs + 6)
+		keep.custom_minimum_size = Vector2(0, 64)
+		box.add_child(keep)
+		box.add_child(_label("Or check to one of these:", fs - 2, DIM))
+	_deal_filter(box, side)
 	var vp := get_viewport().get_visible_rect().size
 	var inner := minf(vp.x - 16.0, 900.0) - 44.0
 	var cols := 2 if inner < 560.0 else 4
@@ -1921,7 +1936,7 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
-	if side == "offense" and g.down == 4:
+	if side == "offense" and g.down == 4 and aud.is_empty():
 		for pc in _punt_cards(g, team, cw, String(coach.get("call", "")) == "punt"):
 			grid.add_child(pc)
 		# in reach of the posts: a field goal, with its length and the kicker's chance
@@ -1938,18 +1953,39 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 	row.add_theme_constant_override("v_separation", 6)
 	box.add_child(row)
 	row.add_child(_button("Deal new plays", func(): main.redeal(side)))
-	if Career.loaded:
-		var ns := Career.starred(side).size()
-		var on := Career.stars_only(side)
-		var stb := _button(("Starred plays only: ON (%d)" if on else "Starred plays only: off (%d)") % ns, func():
-			Career.set_stars_only(side, not on)
-			main.redeal(side))
-		stb.disabled = ns == 0 and not on
-		if on:
-			stb.add_theme_color_override("font_color", MAGENTA)
-		row.add_child(stb)
 	row.add_child(_button("Box score", func(): show_stats(g, "live", {}, func(): open_picker(g, team, side, hand, coach))))
 	_help_head(box, "Reading the cards", "Offense: yellow is the ball carrier's path, light blue the routes, the blue line the line of scrimmage. Defense: shaded areas are zones, dashed lines man coverage, pink arrows blitzers. Each card's letter and % : its chance to gain what you need (or hold them under it) on this down, graded A to F against the whole playbook (a new card is judged by the playbook play it is most like).")
+
+
+## The filter at the top of the play screen: all plays (new cards), recommended (the best-graded
+## of a big deal) or your starred plays. Changing it deals again.
+func _deal_filter(box: Control, side: String) -> void:
+	if not Career.loaded:
+		return
+	var cur := Career.deal_mode(side)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	box.add_child(row)
+	var ns := Career.starred(side).size()
+	for m in [["all", "All plays"], ["rec", "Recommended"], ["star", "Starred (%d)" % ns]]:
+		var mode: String = m[0]
+		var b := _button(m[1], func():
+			Career.set_deal_mode(side, mode)
+			main.redeal(side))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 44)
+		if mode == "star":
+			b.text = "      " + b.text
+			var si := StarIcon.new()
+			si.on = true
+			si.position = Vector2(8, 10)
+			si.size = Vector2(22, 22)
+			si.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(si)
+			b.disabled = ns == 0
+		if mode == cur:
+			_primary(b, fs)
+		row.add_child(b)
 
 
 ## 4th down: the punt, as the first card in the hand.

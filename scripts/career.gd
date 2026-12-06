@@ -101,17 +101,30 @@ static func toggle_star(side: String, card: Dictionary) -> bool:
 	return true
 
 
-static func stars_only(side: String) -> bool:
+## Which plays you're dealt: "all" (new cards), "rec" (the best-graded of a big deal), "star"
+## (your starred plays).
+static func deal_mode(side: String) -> String:
 	ensure()
-	return bool((data.get("stars_only", {}) as Dictionary).get(side, false))
+	var m := String((data.get("deal_mode", {}) as Dictionary).get(side, ""))
+	if m == "" and bool((data.get("stars_only", {}) as Dictionary).get(side, false)):
+		m = "star"
+	return m if m in ["all", "rec", "star"] else "all"
+
+
+static func set_deal_mode(side: String, m: String) -> void:
+	ensure()
+	if not data.has("deal_mode"):
+		data["deal_mode"] = {}
+	data["deal_mode"][side] = m
+	save()
+
+
+static func stars_only(side: String) -> bool:
+	return deal_mode(side) == "star"
 
 
 static func set_stars_only(side: String, on: bool) -> void:
-	ensure()
-	if not data.has("stars_only"):
-		data["stars_only"] = {}
-	data["stars_only"][side] = on
-	save()
+	set_deal_mode(side, "star" if on else "all")
 
 
 ## The save's schema. A save keeps across game updates as long as this number is the same:
