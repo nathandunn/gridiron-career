@@ -1203,7 +1203,7 @@ func _comp_section(box: VBoxContainer) -> void:
 		c.add_child(mk)
 		mk.add_child(_label("New league for", fs - 1))
 		for n in [2, 3, 4, 8]:
-			mk.add_child(_button("%d players" % n, func(): _comp_msg = "Making the league..."; Comp.create(n, said)))
+			mk.add_child(_button("%d players" % n, func(): Comp.create(n, said)))
 		var jr := HFlowContainer.new()
 		jr.add_theme_constant_override("h_separation", 6)
 		c.add_child(jr)
