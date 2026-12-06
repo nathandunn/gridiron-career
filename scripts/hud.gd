@@ -1183,7 +1183,7 @@ var _confirm_new_season := false
 
 
 ## AI Competition: the league this entry is for - make one, join one by its code, send the entry
-## in, and the results once the hub has played it (see Comp).
+## in, and the results once Arena has played it (see Comp; the full page is on Arena).
 var _comp_msg := ""
 
 
@@ -1202,8 +1202,8 @@ func _comp_section(box: VBoxContainer) -> void:
 		mk.add_theme_constant_override("h_separation", 6)
 		c.add_child(mk)
 		mk.add_child(_label("New league for", fs - 1))
-		for n in [2, 3, 4, 8]:
-			mk.add_child(_button("%d players" % n, func(): Comp.create(n, said)))
+		for n in [1, 2, 3, 4, 8]:
+			mk.add_child(_button("just me" if n == 1 else "%d players" % n, func(): Comp.create(n, said)))
 		var jr := HFlowContainer.new()
 		jr.add_theme_constant_override("h_separation", 6)
 		c.add_child(jr)
@@ -1219,13 +1219,14 @@ func _comp_section(box: VBoxContainer) -> void:
 		var code_l := _disp(String(lg["code"]), fs + 8, YELLOW, false)
 		c.add_child(code_l)
 		var what := {"open": "Open: %d of %d entries in" % [ents.size(), int(lg.get("players", 2))],
-			"ready": "All entries in - waiting to be played", "running": "Being played now...",
-			"done": "Played", "failed": "The hub couldn't play it: %s" % String(lg.get("error", "?"))}
+			"ready": "All entries in - about to be played", "checking": "Checking the entries...",
+			"playing": "Being played%s" % _comp_progress(lg), "final": "Playing the final...",
+			"done": "Played", "failed": "Arena couldn't play it: %s" % String(lg.get("error", "?"))}
 		c.add_child(_label(String(what.get(st, st)), fs - 1, GOOD if st == "done" else dim))
 		for e in ents:
 			c.add_child(_label(("  %s  (you)" if bool(e.get("you", false)) else "  %s") % String(e.get("team", "?")), fs - 1, Color.WHITE if bool(e.get("you", false)) else dim))
 		if st == "done":
-			_comp_results(c, lg.get("results", {}))
+			_comp_results(c, lg)
 		var row := HFlowContainer.new()
 		row.add_theme_constant_override("h_separation", 6)
 		c.add_child(row)
@@ -1237,6 +1238,7 @@ func _comp_section(box: VBoxContainer) -> void:
 				DisplayServer.clipboard_set(String(lg["code"]))
 				toast("League code copied", 1.2)))
 		row.add_child(_button("Refresh", func(): Comp.refresh(said)))
+		row.add_child(_button("Full results on Arena", func(): OS.shell_open(Comp.page_url())))
 		row.add_child(_button("Leave this league", func(): Comp.leave(said)))
 		if st == "open":
 			c.add_child(_label("Your entry is the team below as it stands, with the coach, defense and brains set here. Send it again after changes; it locks when the last entry is in.", fs - 3, DIM))
@@ -1244,32 +1246,36 @@ func _comp_section(box: VBoxContainer) -> void:
 		c.add_child(_label(_comp_msg, fs - 2, YELLOW))
 
 
-## A played league: the champion, the final, the table and anything worth saying.
-func _comp_results(c: Control, res: Dictionary) -> void:
-	if res.is_empty():
-		return
-	var champ := String(res.get("champion", "?"))
+## " (12 of 30 games)" while Arena plays it.
+func _comp_progress(lg: Dictionary) -> String:
+	var p: Dictionary = lg.get("progress", {})
+	return " (%d of %d games)" % [int(p.get("done", 0)), int(p.get("of", 0))] if not p.is_empty() else "..."
+
+
+## A played league (Arena's view of it): the champion, the final, the table, anything worth saying.
+func _comp_results(c: Control, lg: Dictionary) -> void:
+	var champ := String(lg.get("champion", "?"))
 	c.add_child(_disp("CHAMPIONS: %s" % champ.to_upper(), fs + 4, MAGENTA))
-	var f: Dictionary = res.get("final", {})
-	if not f.is_empty():
-		var dec := String(f.get("decided", ""))
-		c.add_child(_label("Final: %s %d - %d %s%s" % [f["home"], int(f["sh"]), int(f["sa"]), f["away"], (" (decided by %s)" % dec) if dec != "" else ""], fs - 1))
-	if not bool(res.get("champion_human", false)):
+	var f: Dictionary = lg.get("final", {})
+	var fs_: Array = f.get("seats", [])
+	var sc: Array = f.get("scores", []) if f.get("scores") is Array else []
+	if fs_.size() == 2 and sc.size() == 2:
+		c.add_child(_label("Final: %s %d - %d %s" % [fs_[0], int(sc[0]), int(sc[1]), fs_[1]], fs - 1))
+	if not bool(lg.get("champion_human", false)):
 		c.add_child(_label("A computer club took the title.", fs - 2, BAD))
 	var mine := {}
-	for e in Comp.league().get("entries", []):
-		if bool(e.get("you", false)):
-			mine[String(e.get("team", ""))] = true
+	for cl in lg.get("clubs", []):
+		if bool(cl.get("you", false)):
+			mine[String(cl.get("name", ""))] = true
 	var place := 0
-	for row in res.get("table", []):
+	for row in lg.get("table", []):
 		place += 1
-		var rec: Dictionary = row["rec"]
 		var tag := "you" if mine.has(String(row["name"])) else ("player" if bool(row["human"]) else "cpu")
-		var ln := "%d. %s  %d-%d%s  (%d-%d)  ·  %s  ·  %s, %s  ·  spent $%s" % [place, row["name"], int(rec["w"]), int(rec["l"]),
-			("-%d" % int(rec["t"])) if int(rec["t"]) > 0 else "", int(rec["pf"]), int(rec["pa"]), tag,
-			row["coach"], row["defense"] if String(row["defense"]) != "" else "own defense", Career._commas(int(row["spent"]))]
+		var ln := "%d. %s  %d-%d%s  (%d-%d)  ·  %s%s" % [place, row["name"], int(row["w"]), int(row["l"]),
+			("-%d" % int(row["t"])) if int(row["t"]) > 0 else "", int(row["pf"]), int(row["pa"]), tag,
+			("  ·  spent $%s" % Career._commas(int(row["spent"]))) if row.get("spent") != null else ""]
 		c.add_child(_label(ln, fs - 2, YELLOW if tag == "you" else (Color.WHITE if tag == "player" else DIM)))
-	for n in res.get("notes", []):
+	for n in lg.get("notes", []):
 		c.add_child(_label(String(n), fs - 3, DIM))
 
 

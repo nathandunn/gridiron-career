@@ -246,11 +246,15 @@ opponents; copies only, nothing breaks), with **$5,000** to spend.
   every entry, and every computer club, starts with the very same robots and the same $5,000.
 - **Send your entry in**: the team as it stands, with the coach, defense and brains set in the lab.
   Send it again after changes; it locks when the last entry the league waits for is in.
-- **The hub plays it** (`tools/league_runner.py` in the `gridiron-career-league` container runs
-  `tools/league_run.gd` -> `Comp.play_league`): computer clubs make it up to 8, everyone plays
-  everyone once, first plays second in the final (overtime, then a coin toss - no draws). A
-  computer club can be champion. Each club's spend on the draft is worked out and shown.
-- Who you are is your cloud save code; the others in the league see only your team's name.
+- **Arena plays it.** Leagues run on [Arena](https://arena.apps.precogsoftwareservices.com)
+  (`nathandunn/arena`), the app suite's shared league service: computer clubs make it up to 8,
+  everyone plays everyone once, first plays second in the final (overtime, then a coin toss - no
+  draws). A computer club can be champion. Each club's spend on the draft is shown.
+  Arena asks this game through `tools/arena.gd` (`check` an entry, make a `computer` side, `play`
+  a game), run by Arena's runner in the `gridiron-career-arena` container (`Dockerfile.league`).
+- **Just me**: a league for one - you against seven computer clubs.
+- Who you are is your cloud save code, sent as your Arena ID; the others see only your team's name.
+  nginx proxies `/api/arena/` to Arena, so the calls stay same-origin.
 
-Server side: `saves/server.py` (`/api/save/league...`), leagues in the saves folder under
-`leagues/`. Test: `godot --headless --path . -s tests/comp_test.gd`.
+Tests: `godot --headless --path . -s tests/comp_test.gd` (draft, spend check, a whole league played
+here) and `tests/arena_cmd_test.sh` (the three Arena commands).

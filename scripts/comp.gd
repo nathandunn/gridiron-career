@@ -2,12 +2,13 @@ class_name Comp
 extends RefCounted
 ## AI Competition: whose set-up wins - the buys, the coach, the defensive scheme and the brains.
 ##
-## A league (made on the save server, saves/server.py) has a seed. Every entry is drafted from
+## Leagues run on Arena (nathandunn/arena), shared by the app suite. A league has a seed. Every entry is drafted from
 ## that seed, so every entry - and every computer club that makes the league up to SIZE - starts
 ## with the very same robots and BUDGET to spend. A player fits his draft out in the competition
 ## lab (Career mode "comp", practising against drafted opponents like the sim lab) and sends it
-## in. When the last entry the league waits for is in, the hub plays it (tools/league_run.gd,
-## run by tools/league_runner.py): everyone plays everyone once, the top two play the final.
+## in. When the last entry the league waits for is in, Arena plays it, asking this game through
+## tools/arena.gd (check an entry, make a computer side, play a match): everyone plays everyone
+## once, the top two play the final.
 ## A computer club can take the title; every player can lose.
 ##
 ## This file is the part both sides share: the draft, the spend check and playing a league.
@@ -131,7 +132,68 @@ static func _record(rec: Dictionary, us: int, them: int) -> void:
 	rec[k] = int(rec[k]) + 1
 
 
-## Play a league (the server's league record, entries and all). Returns the results:
+## A club from an entry as sent in ({coach, defense, picks, team}); {} if it can't be played.
+static func club_from_entry(e: Variant, name: String) -> Dictionary:
+	if not (e is Dictionary) or not playable((e as Dictionary).get("team")):
+		return {}
+	var club: Dictionary = (e["team"] as Dictionary).duplicate(true)
+	club["name"] = name
+	club["coach"] = String(e.get("coach", "Balanced"))
+	club["defense"] = String(e.get("defense", ""))
+	club["picks"] = e.get("picks", {}) if e.get("picks", {}) is Dictionary else {}
+	Career.best_lineup(club)
+	return club
+
+
+## An entry as sent in, for a club (what a computer side hands Arena).
+static func entry_of(club: Dictionary) -> Dictionary:
+	return {"coach": String(club.get("coach", "Balanced")), "defense": String(club.get("defense", "")), "picks": club.get("picks", {}),
+		"team": {"name": String(club.get("name", "")), "starters": club["starters"], "bench": club.get("bench", []),
+			"special": club.get("special", {}), "returners": club.get("returners", {})}}
+
+
+## One game, home side first. A final can't end level: short overtime periods, then a coin toss.
+## Returns {scores: [home, away], decided: "" | "overtime" | "coin toss"}.
+static func play_match(home: Dictionary, away: Dictionary, seed_v: int, final := false) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var g := Batch.play_game(side(0, home), side(1, away), QLEN, rng.randi())
+	var sa: int = g.score[0]
+	var sb: int = g.score[1]
+	var decided := ""
+	if final and sa == sb:
+		decided = "coin toss"
+		for i in 3:
+			var og := Batch.play_game(side(0, home), side(1, away), OT_QLEN, rng.randi())
+			if og.score[0] != og.score[1]:
+				decided = "overtime"
+				if og.score[0] > og.score[1]:
+					sa += 1
+				else:
+					sb += 1
+				break
+		if decided == "coin toss":
+			if rng.randi() % 2 == 0:
+				sa += 1
+			else:
+				sb += 1
+	return {"scores": [sa, sb], "decided": decided}
+
+
+## The computer sides' names for a league, in order (from the league's own stream).
+static func computer_names(seed_v: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var names: Array = Career.RIVAL_NAMES.duplicate()
+	for i in range(names.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t: Variant = names[i]
+		names[i] = names[j]
+		names[j] = t
+	return names
+
+
+## Play a whole league here, without Arena (tests and offline use). Returns the results:
 ## {table: [...best first], games: [...], final: {...}, champion, champion_human, notes}
 static func play_league(lg: Dictionary) -> Dictionary:
 	var seed_v := int(lg["seed"])
@@ -239,9 +301,23 @@ static func play_league(lg: Dictionary) -> Dictionary:
 		"played_at": int(Time.get_unix_time_from_system())}
 
 
-## ---- the player's side: making, joining and entering a league (through the save server) -----------
-## The league as last heard from the server is kept with the lab: Career.data["comp"]["league"].
-## Who you are is your cloud save code (CloudSave); the others in a league never see it.
+## ---- the player's side: making, joining and entering a league on Arena --------------------------
+## The league as last heard from Arena is kept with the lab: Career.data["comp"]["league"].
+## Who you are is your cloud save code (CloudSave), sent as your Arena ID; nobody else sees it.
+## The game's nginx proxies /api/arena/ to Arena, so the calls stay same-origin.
+const GAME := "gridiron-career"
+const ARENA := "https://arena.apps.precogsoftwareservices.com"
+
+
+static func _api(method: int, path: String, body: Variant, done: Callable) -> void:
+	var cs := CloudSave.me
+	cs.api(method, "/api/arena/" + GAME + path, body, done, PackedStringArray(["X-Arena-Id: " + cs.ensure_code()]))
+
+
+## The league's page on Arena (every game, the full table).
+static func page_url() -> String:
+	var lg := league()
+	return "%s/l/%s/%s" % [ARENA, GAME, lg.get("code", "")] if not lg.is_empty() else ARENA
 
 static func league() -> Dictionary:
 	return Career.data.get("comp", {}).get("league", {})
@@ -264,8 +340,7 @@ static func _why(rc: int, body: Variant) -> String:
 
 ## A new league for `players` players (2-8). The lab is redrafted from its seed. done(ok, message)
 static func create(players: int, done: Callable) -> void:
-	var cs := CloudSave.me
-	cs.api(HTTPClient.METHOD_POST, "/api/save/league", {"by": cs.ensure_code(), "players": players,
+	_api(HTTPClient.METHOD_POST, "/league", {"players": players,
 		"name": "%s's league" % String(Career.team(0).get("name", "A"))}, func(rc: int, body: Variant):
 			if rc != 200:
 				done.call(false, _why(rc, body))
@@ -281,8 +356,7 @@ static func join(code: String, done: Callable) -> void:
 	if c.length() != 6:
 		done.call(false, "A league code is 6 letters and numbers.")
 		return
-	var cs := CloudSave.me
-	cs.api(HTTPClient.METHOD_GET, "/api/save/league/%s?me=%s" % [c, cs.ensure_code()], null, func(rc: int, body: Variant):
+	_api(HTTPClient.METHOD_GET, "/league/" + c, null, func(rc: int, body: Variant):
 		if rc != 200:
 			done.call(false, _why(rc, body))
 			return
@@ -299,8 +373,7 @@ static func refresh(done: Callable) -> void:
 	if lg.is_empty():
 		done.call(false, "")
 		return
-	var cs := CloudSave.me
-	cs.api(HTTPClient.METHOD_GET, "/api/save/league/%s?me=%s" % [lg["code"], cs.ensure_code()], null, func(rc: int, body: Variant):
+	_api(HTTPClient.METHOD_GET, "/league/" + String(lg["code"]), null, func(rc: int, body: Variant):
 		if rc != 200:
 			done.call(false, _why(rc, body))
 			return
@@ -319,17 +392,18 @@ static func submit(coach_name: String, defense_name: String, picks: Dictionary, 
 		done.call(false, "This team wasn't drafted for %s - redraft it for the league first." % lg["code"])
 		return
 	var tm: Dictionary = Career.team(0)
-	var entry := {"seed": int(lg["seed"]), "coach": coach_name, "defense": defense_name, "picks": picks,
-		"team": {"name": tm.get("name", "Entry"), "starters": tm["starters"], "bench": tm.get("bench", []),
-			"special": tm.get("special", {}), "returners": tm.get("returners", {})}}
-	var cs := CloudSave.me
-	cs.api(HTTPClient.METHOD_PUT, "/api/save/league/%s/entry/%s" % [lg["code"], cs.ensure_code()], entry, func(rc: int, body: Variant):
+	var club := tm.duplicate()
+	club["coach"] = coach_name
+	club["defense"] = defense_name
+	club["picks"] = picks
+	var body_out := {"team": String(tm.get("name", "Entry")), "seed": int(lg["seed"]), "entry": entry_of(club)}
+	_api(HTTPClient.METHOD_PUT, "/league/%s/entry" % lg["code"], body_out, func(rc: int, body: Variant):
 		if rc != 200:
 			done.call(false, _why(rc, body))
 			return
 		_keep(body)
 		var st := String(body.get("status", ""))
-		done.call(true, "Entry in. The league is being played now." if st == "ready" else "Entry in. Waiting for the others."))
+		done.call(true, "Entry in. Waiting for the others." if st == "open" else "Entry in - that was the last one. Arena is playing the league now."))
 
 
 ## Leave the league (an open league is told, so your entry is taken out).
@@ -345,8 +419,7 @@ static func leave(done: Callable) -> void:
 	if String(lg.get("status", "")) != "open":
 		forget.call()
 		return
-	var cs := CloudSave.me
-	cs.api(HTTPClient.METHOD_DELETE, "/api/save/league/%s/entry/%s" % [lg["code"], cs.ensure_code()], null, func(rc: int, body: Variant):
+	_api(HTTPClient.METHOD_DELETE, "/league/%s/entry" % lg["code"], null, func(rc: int, body: Variant):
 		if rc != 200 and rc != 409 and rc != 404:
 			done.call(false, _why(rc, body))
 			return

@@ -308,7 +308,7 @@ func sign_out() -> void:
 ## ---- other calls to the save server ----------------------------------------------------------------
 ## A JSON request to the save server (path from "/api/save/..."); `done` gets (code, body) - code 0
 ## when the server couldn't be reached, body the parsed JSON (or null).
-func api(method: int, path: String, body: Variant, done: Callable) -> void:
+func api(method: int, path: String, body: Variant, done: Callable, headers: PackedStringArray = PackedStringArray()) -> void:
 	var http := HTTPRequest.new()
 	http.timeout = 20.0
 	add_child(http)
@@ -317,6 +317,8 @@ func api(method: int, path: String, body: Variant, done: Callable) -> void:
 		var parsed: Variant = JSON.parse_string(b.get_string_from_utf8()) if b.size() > 0 else null
 		done.call(rc if result == HTTPRequest.RESULT_SUCCESS else 0, parsed), CONNECT_ONE_SHOT)
 	var data := "" if body == null else JSON.stringify(body)
-	if http.request(_site() + path, ["Content-Type: application/json"], method, data) != OK:
+	var hs := PackedStringArray(["Content-Type: application/json"])
+	hs.append_array(headers)
+	if http.request(_site() + path, hs, method, data) != OK:
 		http.queue_free()
 		done.call(0, null)

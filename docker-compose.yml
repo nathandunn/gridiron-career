@@ -1,5 +1,5 @@
-# The static game behind nginx, plus: the AI Competition league runner (tools/league_runner.py,
-# Dockerfile.league), which shares the saves folder with the save service; and, as before: a host folder for the usage-tracking log (see nginx.conf
+# The static game behind nginx, plus: the Arena runner (Dockerfile.league) that plays this game's
+# AI Competition jobs for Arena (nathandunn/arena) from Arena's shared data folder; and: a host folder for the usage-tracking log (see nginx.conf
 # and scripts/ux.gd); the desktop downloads folder (DESKTOP=1 ./build.sh); and the cloud-save
 # service (saves/server.py, scripts/cloud.gd) with its saves in a host folder. All three host
 # folders outlive redeploys.
@@ -28,12 +28,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.league
-    container_name: gridiron-career-league
+    container_name: gridiron-career-arena
     restart: unless-stopped
-    environment:
-      SAVES_DIR: /data
     volumes:
-      - /workspace/data/gridiron-career-saves:/data
+      - /workspace/data/arena:/data
     networks: [web]
 networks:
   web:
