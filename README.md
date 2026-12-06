@@ -236,3 +236,21 @@ Bodies are the same for every team at a position: the contest is between the bra
 
 ## Build
 `./build.sh` (Godot 4.7.2 + web templates) exports to `dist/`; the Dockerfile serves it with nginx.
+
+## AI Competition
+Whose set-up wins: the buys, the coach, the defensive scheme and the brains - not the play-calling.
+From the menu, **AI Competition** opens a lab like the sim lab (practise against ten drafted
+opponents; copies only, nothing breaks), with **$5,000** to spend.
+
+- **A league** is made for 2-8 players (or joined with its 6-letter code). Its seed is the draft:
+  every entry, and every computer club, starts with the very same robots and the same $5,000.
+- **Send your entry in**: the team as it stands, with the coach, defense and brains set in the lab.
+  Send it again after changes; it locks when the last entry the league waits for is in.
+- **The hub plays it** (`tools/league_runner.py` in the `gridiron-career-league` container runs
+  `tools/league_run.gd` -> `Comp.play_league`): computer clubs make it up to 8, everyone plays
+  everyone once, first plays second in the final (overtime, then a coin toss - no draws). A
+  computer club can be champion. Each club's spend on the draft is worked out and shown.
+- Who you are is your cloud save code; the others in the league see only your team's name.
+
+Server side: `saves/server.py` (`/api/save/league...`), leagues in the saves folder under
+`leagues/`. Test: `godot --headless --path . -s tests/comp_test.gd`.

@@ -303,3 +303,20 @@ func _signed_in(result: int, rc: int, _h: PackedStringArray, b: PackedByteArray,
 func sign_out() -> void:
 	email = ""
 	_store()
+
+
+## ---- other calls to the save server ----------------------------------------------------------------
+## A JSON request to the save server (path from "/api/save/..."); `done` gets (code, body) - code 0
+## when the server couldn't be reached, body the parsed JSON (or null).
+func api(method: int, path: String, body: Variant, done: Callable) -> void:
+	var http := HTTPRequest.new()
+	http.timeout = 20.0
+	add_child(http)
+	http.request_completed.connect(func(result: int, rc: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		var parsed: Variant = JSON.parse_string(b.get_string_from_utf8()) if b.size() > 0 else null
+		done.call(rc if result == HTTPRequest.RESULT_SUCCESS else 0, parsed), CONNECT_ONE_SHOT)
+	var data := "" if body == null else JSON.stringify(body)
+	if http.request(_site() + path, ["Content-Type: application/json"], method, data) != OK:
+		http.queue_free()
+		done.call(0, null)

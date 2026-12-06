@@ -475,7 +475,8 @@ static func team(t: int) -> Dictionary:
 	if exhibition():
 		return data["exhibition"]["teams"][t]
 	if sim_mode():
-		return data["sim"]["team"] if t == 0 else data["sim"]["opps"][int(data["sim"].get("idx", 0))]
+		var lab: Dictionary = data[lab_key()]
+		return lab["team"] if t == 0 else lab["opps"][int(lab.get("idx", 0))]
 	if t == 1 and data.has("season"):
 		return data["season"]["clubs"][int(data["season"].get("opp", 0))]
 	return data["teams"][t]
@@ -723,7 +724,7 @@ static func money(t: int) -> int:
 	if exhibition():
 		return int(data["exhibition"]["money"][t])
 	if sim_mode():
-		return int(data["sim"]["money"]) if t == 0 else 0
+		return int(data[lab_key()]["money"]) if t == 0 else 0
 	if t == 1 and data.has("season"):
 		return int(team(1).get("money", 0))
 	if not data.has("money"):
@@ -737,7 +738,7 @@ static func add_money(t: int, amount: int) -> void:
 		data["exhibition"]["money"][t] = int(data["exhibition"]["money"][t]) + amount
 	elif sim_mode():
 		if t == 0:
-			data["sim"]["money"] = int(data["sim"]["money"]) + amount
+			data[lab_key()]["money"] = int(data[lab_key()]["money"]) + amount
 	elif t == 1 and data.has("season"):
 		team(1)["money"] = int(team(1).get("money", 0)) + amount
 	else:
@@ -1590,14 +1591,28 @@ static func exhibition() -> bool:
 
 ## The sim lab: your own lab team ($2,000 to fit it out) against ten drafted opponents; games are
 ## only simulated, on copies of the robots - nothing breaks, nobody is paid, the season is untouched.
+## The AI Competition lab (Comp) works the same way: its own entry team and purse, kept apart
+## under data["comp"], with the league it is for.
 static func sim_mode() -> bool:
-	return String(data.get("mode", "season")) == "sim" and data.has("sim")
+	var m := String(data.get("mode", "season"))
+	return (m == "sim" or m == "comp") and data.has(m)
+
+
+static func comp_mode() -> bool:
+	return String(data.get("mode", "season")) == "comp" and data.has("comp")
+
+
+## Where the lab in play keeps its team, purse and opponents: "sim" or "comp".
+static func lab_key() -> String:
+	return "comp" if String(data.get("mode", "season")) == "comp" else "sim"
 
 
 static func mode() -> String:
 	ensure()
 	if exhibition():
 		return "exhibition"
+	if comp_mode():
+		return "comp"
 	if sim_mode():
 		return "sim"
 	return "season"
@@ -1610,6 +1625,8 @@ static func mode_badge() -> String:
 			return "Exhibition · no pay"
 		"sim":
 			return "Sim lab"
+		"comp":
+			return "AI Competition · $%s to spend" % _commas(money(0))
 	return "Season · " + week_label().to_lower()
 
 
@@ -1620,6 +1637,8 @@ static func set_mode(m: String) -> void:
 		new_exhibition()
 	if m == "sim" and not data.has("sim"):
 		new_sim_lab()
+	if m == "comp" and not data.has("comp"):
+		new_comp_lab()
 	save()
 
 
@@ -1630,6 +1649,27 @@ static func new_sim_lab() -> void:
 	data["sim"] = {"team": new_team(0, -1, false), "money": EXHIBITION_BUDGET, "opps": [], "idx": 0}
 	data["sim"]["team"]["name"] = "Lab Rats"
 	new_sim_opponents()
+
+
+## The AI Competition lab: an entry drafted from the league's seed (any draft, until you make or
+## join a league) with Comp.BUDGET to spend, and ten opponents to practise against. A new draft
+## keeps the league and the team's name.
+static func new_comp_lab(seed_v := -1) -> void:
+	var old: Dictionary = data.get("comp", {})
+	var was := String(data.get("mode", "season"))
+	if seed_v < 0:
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		seed_v = rng.randi_range(1, 2147483646)
+	var tm := Comp.draft(seed_v)
+	tm["name"] = String(old.get("team", {}).get("name", "Lab Entry"))
+	data["comp"] = {"team": tm, "money": Comp.BUDGET, "opps": old.get("opps", []), "idx": 0, "seed": seed_v,
+		"league": old.get("league", {})}
+	data["mode"] = "comp"
+	if (data["comp"]["opps"] as Array).is_empty():
+		new_sim_opponents()
+	data["mode"] = was
+	save()
 
 
 ## Ten opponents, each drafted with $2,000 of upgrades fitted and its own coach.
@@ -1643,17 +1683,17 @@ static func new_sim_opponents() -> void:
 		tm["coach"] = _random_coach()
 		tm["defense"] = _random_defense()
 		opps.append(tm)
-	data["sim"]["opps"] = opps
-	data["sim"]["idx"] = 0
+	data[lab_key()]["opps"] = opps
+	data[lab_key()]["idx"] = 0
 	save()
 
 
 static func sim_opponents() -> Array:
-	return data["sim"]["opps"] if sim_mode() else []
+	return data[lab_key()]["opps"] if sim_mode() else []
 
 
 static func set_sim_opponent(i: int) -> void:
-	data["sim"]["idx"] = i
+	data[lab_key()]["idx"] = i
 
 
 ## Fresh teams for a one-off game, $2,000 each; the rival's coach spends his at once.
@@ -1683,6 +1723,8 @@ static func _give_defenses() -> void:
 	for c in data.get("season", {}).get("clubs", []):
 		sides.append(c)
 	for c in data.get("sim", {}).get("opps", []):
+		sides.append(c)
+	for c in data.get("comp", {}).get("opps", []):
 		sides.append(c)
 	var ex: Dictionary = data.get("exhibition", {})
 	if ex.has("teams"):

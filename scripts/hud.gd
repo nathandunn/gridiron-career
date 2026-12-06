@@ -1182,13 +1182,106 @@ var _teams_side := 0
 var _confirm_new_season := false
 
 
+## AI Competition: the league this entry is for - make one, join one by its code, send the entry
+## in, and the results once the hub has played it (see Comp).
+var _comp_msg := ""
+
+
+func _comp_section(box: VBoxContainer) -> void:
+	var dim := Color(0.8, 0.82, 0.85)
+	var lg := Comp.league()
+	var said := func(ok: bool, m: String):
+		_comp_msg = m
+		if not ok and m != "":
+			toast(m, 2.4)
+		open_teams(true)
+	var c := _card(box, "League")
+	if lg.is_empty():
+		c.add_child(_label("Everyone in a league gets the same draft and $5,000. Fit yours out, set the coach, defense and brains, and send it in. Computer clubs make the league up to %d; everyone plays everyone once, then the top two play the final. Anyone can lose - a computer club included." % Comp.SIZE, fs - 2, dim))
+		var mk := HFlowContainer.new()
+		mk.add_theme_constant_override("h_separation", 6)
+		c.add_child(mk)
+		mk.add_child(_label("New league for", fs - 1))
+		for n in [2, 3, 4, 8]:
+			mk.add_child(_button("%d players" % n, func(): _comp_msg = "Making the league..."; Comp.create(n, said)))
+		var jr := HFlowContainer.new()
+		jr.add_theme_constant_override("h_separation", 6)
+		c.add_child(jr)
+		var inp := LineEdit.new()
+		inp.placeholder_text = "League code"
+		inp.custom_minimum_size = Vector2(160, 0)
+		inp.add_theme_font_size_override("font_size", fs)
+		jr.add_child(inp)
+		jr.add_child(_button("Join", func(): Comp.join(inp.text, said)))
+	else:
+		var st := String(lg.get("status", "open"))
+		var ents: Array = lg.get("entries", [])
+		var code_l := _disp(String(lg["code"]), fs + 8, YELLOW, false)
+		c.add_child(code_l)
+		var what := {"open": "Open: %d of %d entries in" % [ents.size(), int(lg.get("players", 2))],
+			"ready": "All entries in - waiting to be played", "running": "Being played now...",
+			"done": "Played", "failed": "The hub couldn't play it: %s" % String(lg.get("error", "?"))}
+		c.add_child(_label(String(what.get(st, st)), fs - 1, GOOD if st == "done" else dim))
+		for e in ents:
+			c.add_child(_label(("  %s  (you)" if bool(e.get("you", false)) else "  %s") % String(e.get("team", "?")), fs - 1, Color.WHITE if bool(e.get("you", false)) else dim))
+		if st == "done":
+			_comp_results(c, lg.get("results", {}))
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 6)
+		c.add_child(row)
+		if st == "open":
+			row.add_child(_primary(_button("UPDATE MY ENTRY" if Comp.entered() else "SEND MY ENTRY IN", func():
+				_comp_msg = "Sending..."
+				Comp.submit(main.coaches[0], main.defenses[0], main.picks[0], said))))
+			row.add_child(_button("Copy the code", func():
+				DisplayServer.clipboard_set(String(lg["code"]))
+				toast("League code copied", 1.2)))
+		row.add_child(_button("Refresh", func(): Comp.refresh(said)))
+		row.add_child(_button("Leave this league", func(): Comp.leave(said)))
+		if st == "open":
+			c.add_child(_label("Your entry is the team below as it stands, with the coach, defense and brains set here. Send it again after changes; it locks when the last entry is in.", fs - 3, DIM))
+	if _comp_msg != "":
+		c.add_child(_label(_comp_msg, fs - 2, YELLOW))
+
+
+## A played league: the champion, the final, the table and anything worth saying.
+func _comp_results(c: Control, res: Dictionary) -> void:
+	if res.is_empty():
+		return
+	var champ := String(res.get("champion", "?"))
+	c.add_child(_disp("CHAMPIONS: %s" % champ.to_upper(), fs + 4, MAGENTA))
+	var f: Dictionary = res.get("final", {})
+	if not f.is_empty():
+		var dec := String(f.get("decided", ""))
+		c.add_child(_label("Final: %s %d - %d %s%s" % [f["home"], int(f["sh"]), int(f["sa"]), f["away"], (" (decided by %s)" % dec) if dec != "" else ""], fs - 1))
+	if not bool(res.get("champion_human", false)):
+		c.add_child(_label("A computer club took the title.", fs - 2, BAD))
+	var mine := {}
+	for e in Comp.league().get("entries", []):
+		if bool(e.get("you", false)):
+			mine[String(e.get("team", ""))] = true
+	var place := 0
+	for row in res.get("table", []):
+		place += 1
+		var rec: Dictionary = row["rec"]
+		var tag := "you" if mine.has(String(row["name"])) else ("player" if bool(row["human"]) else "cpu")
+		var ln := "%d. %s  %d-%d%s  (%d-%d)  ·  %s  ·  %s, %s  ·  spent $%s" % [place, row["name"], int(rec["w"]), int(rec["l"]),
+			("-%d" % int(rec["t"])) if int(rec["t"]) > 0 else "", int(rec["pf"]), int(rec["pa"]), tag,
+			row["coach"], row["defense"] if String(row["defense"]) != "" else "own defense", Career._commas(int(row["spent"]))]
+		c.add_child(_label(ln, fs - 2, YELLOW if tag == "you" else (Color.WHITE if tag == "player" else DIM)))
+	for n in res.get("notes", []):
+		c.add_child(_label(String(n), fs - 3, DIM))
+
+
 ## Season or exhibition, at the top of the set-up panel.
 func _mode_section(box: VBoxContainer) -> void:
 	_section(box, Career.mode_badge())
 	var dim := Color(0.8, 0.82, 0.85)
-	box.add_child(_button("Menu: season, exhibition or sim lab", func(): main.show_menu()))
+	box.add_child(_button("Menu: season, exhibition, sim lab or AI competition", func(): main.show_menu()))
+	if Career.comp_mode():
+		_comp_section(box)
 	if Career.sim_mode():
-		box.add_child(_label("Set your coach, brains and roster, then sim a game against each of ten opponents. Copies only: nothing breaks." % Career.money(0), fs - 1, dim))
+		box.add_child(_label("Set your coach, brains and roster, then sim a game against each of ten opponents. Copies only: nothing breaks.", fs - 1, dim))
 		var oc := _card(box, "Opponents")
 		for o in Career.sim_opponents():
 			var hr := HBoxContainer.new()
@@ -1208,7 +1301,10 @@ func _mode_section(box: VBoxContainer) -> void:
 		lr.add_theme_constant_override("h_separation", 6)
 		box.add_child(lr)
 		lr.add_child(_button("New opponents", func(): Career.new_sim_opponents(); open_teams(true)))
-		lr.add_child(_button("New lab team ($2,000)", func(): Career.new_sim_lab(); main.new_game(false)))
+		if Career.comp_mode():
+			lr.add_child(_button("Redraft (undo every buy)", func(): Career.new_comp_lab(int(Career.data["comp"].get("seed", -1))); main.new_game(false)))
+		else:
+			lr.add_child(_button("New lab team ($2,000)", func(): Career.new_sim_lab(); main.new_game(false)))
 		return
 	if Career.exhibition():
 		box.add_child(_label("One game. Both sides drafted fresh with $2,000 each. No pay, nothing carries over.", fs - 1, dim))
@@ -1242,6 +1338,8 @@ func open_teams(pregame := false) -> void:
 		match Career.mode():
 			"sim":
 				title = "Sim lab: schemes and roster"
+			"comp":
+				title = "AI Competition: your entry"
 			"exhibition":
 				title = "Exhibition: %s vs %s" % [Career.team(0)["name"], Career.team(1)["name"]]
 			_:
@@ -3703,6 +3801,12 @@ func open_menu() -> void:
 		b.add_theme_font_override("font", DISP)
 		b.add_theme_font_size_override("font_size", fs + 3)
 		row.add_child(b)
+	var comp := _button("AI COMPETITION", func(): main.choose_mode("comp"))
+	comp.custom_minimum_size.y = 46
+	comp.add_theme_font_override("font", DISP)
+	comp.add_theme_font_size_override("font_size", fs + 3)
+	col.add_child(comp)
+	col.add_child(_label("Same draft, same $5,000: fit out a team, set its coach and brains, and send it into a league against friends' entries and computer clubs.", fs - 3, DIM))
 	if Career.data.has("exhibition"):
 		var last := _button("Back to the last exhibition", func(): main.choose_mode("exhibition"))
 		col.add_child(last)
