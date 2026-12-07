@@ -1198,12 +1198,15 @@ func _comp_section(box: VBoxContainer) -> void:
 	var c := _card(box, "League")
 	if lg.is_empty():
 		c.add_child(_label("Everyone in a league gets the same draft and $5,000. Fit yours out, set the coach, defense and brains, and send it in. Computer clubs make the league up to %d; everyone plays everyone once, then the top two play the final. Anyone can lose - a computer club included." % Comp.SIZE, fs - 2, dim))
+		# the label on its own line: inside the flow row it wraps to one letter a line and stretches the buttons
+		c.add_child(_label("New league for:", fs - 1))
 		var mk := HFlowContainer.new()
 		mk.add_theme_constant_override("h_separation", 6)
+		mk.add_theme_constant_override("v_separation", 6)
 		c.add_child(mk)
-		mk.add_child(_label("New league for", fs - 1))
 		for n in [1, 2, 3, 4, 8]:
 			mk.add_child(_button("just me" if n == 1 else "%d players" % n, func(): Comp.create(n, said)))
+		c.add_child(_label("Or join one with its code:", fs - 1))
 		var jr := HFlowContainer.new()
 		jr.add_theme_constant_override("h_separation", 6)
 		c.add_child(jr)
