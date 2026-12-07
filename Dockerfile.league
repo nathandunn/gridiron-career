@@ -26,7 +26,8 @@ COPY tools tools
 # the import makes .godot/ (the class table the scripts find each other by)
 RUN godot --headless --import >/dev/null 2>&1 || true \
  && test -f .godot/global_script_class_cache.cfg
-ADD https://raw.githubusercontent.com/nathandunn/arena/main/arena/runner.py /opt/arena/runner.py
+# a copy of Arena's runner (arena/runner.py here), so the build needs nothing from outside
+COPY arena/runner.py /opt/arena/runner.py
 ENV ARENA_GAME=gridiron-career \
     ARENA_DATA=/data \
     GAME_CMD='["godot","--headless","--path","/app","-s","tools/arena.gd","--"]'
