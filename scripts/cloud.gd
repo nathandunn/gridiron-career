@@ -268,6 +268,27 @@ func _poll_sign_in() -> void:
 	_signing = false
 	JavaScriptBridge.eval("gcAuth.state = ''", true)
 	var cred := String(JavaScriptBridge.eval("gcAuth.take()", true))
+	# Arena first (nathandunn/arena): the Google account becomes the player's Arena account, with this
+	# save code linked to it. The admin approves new players once; until then, online play (cloud
+	# saves across machines, AI Competition leagues) waits. Solo play never does.
+	api(HTTPClient.METHOD_POST, "/api/arena/auth/google", {"credential": cred}, func(arc: int, ab: Variant):
+		var ast := String(ab.get("status", "")) if ab is Dictionary else ""
+		if arc != 200 or ast == "":
+			if _sign_done.is_valid():
+				_sign_done.call(false, "Google sign-in wasn't accepted." if arc == 401 else "Couldn't reach Arena to sign in.")
+			return
+		email = String(ab.get("email", ""))
+		if ast != "approved":
+			_store()
+			if _sign_done.is_valid():
+				_sign_done.call(false, "Signed in as %s - waiting for the admin's approval to play online. Solo play is all yours meanwhile." % email
+					if ast == "pending" else "Signed in as %s - this account isn't allowed to play online." % email)
+			return
+		_save_sign_in(cred), PackedStringArray(["X-Arena-Id: " + ensure_code()]))
+
+
+## The save server links the (approved) Google account to a career that goes with it.
+func _save_sign_in(cred: String) -> void:
 	var http := HTTPRequest.new()
 	http.timeout = 20.0
 	add_child(http)
@@ -284,7 +305,8 @@ func _signed_in(result: int, rc: int, _h: PackedStringArray, b: PackedByteArray,
 	var d: Variant = JSON.parse_string(b.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null
 	if rc != 200 or not (d is Dictionary):
 		if _sign_done.is_valid():
-			_sign_done.call(false, "Google sign-in wasn't accepted." if rc == 401 else "Couldn't reach the save server.")
+			_sign_done.call(false, "Google sign-in wasn't accepted." if rc == 401 else (
+				"Waiting for the admin's approval to play online." if rc == 403 else "Couldn't reach the save server."))
 		return
 	email = String(d.get("email", ""))
 	var acct := String(d.get("code", ""))

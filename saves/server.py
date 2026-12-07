@@ -104,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
         if who is None:
             return self._send(401, b'{"error":"sign-in not accepted"}')
         sub, email = who
+        if not approved(sub):
+            return self._send(403, b'{"error":"waiting for the admin\'s approval","need":"approval"}')
         accts = {}
         if os.path.exists(ACCOUNTS):
             with open(ACCOUNTS) as f:
@@ -122,6 +124,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         pass
+
+
+def approved(sub):
+    """Has the admin approved this Google account on Arena? (Arena writes its approved list where this
+    container can read it: ARENA_APPROVED. Without the file - Arena not set up - nothing is held back.)"""
+    p = os.environ.get("ARENA_APPROVED", "")
+    if not p or not os.path.exists(p):
+        return True
+    try:
+        with open(p) as f:
+            return sub in json.load(f).get("subs", [])
+    except Exception:
+        return False
 
 
 def google_identity(cred):

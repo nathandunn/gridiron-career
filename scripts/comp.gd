@@ -332,6 +332,14 @@ static func _keep(lg: Variant) -> void:
 static func _why(rc: int, body: Variant) -> String:
 	if rc == 0:
 		return "Couldn't reach the server - try again when online."
+	if body is Dictionary and (body as Dictionary).has("need"):
+		match String(body["need"]):
+			"signin":
+				return "Online play needs a Google sign-in: Settings > Sign in with Google. The admin then approves you once."
+			"approval":
+				return "Your account is waiting for the admin's approval. Solo play is yours meanwhile."
+			"denied":
+				return "This account isn't allowed to play online."
 	if body is Dictionary and (body as Dictionary).has("error"):
 		var e := String(body["error"])
 		return e.substr(0, 1).to_upper() + e.substr(1) + "."

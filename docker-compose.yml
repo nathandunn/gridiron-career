@@ -20,9 +20,11 @@ services:
     environment:
       SAVES_DIR: /data
       PORT: "8080"
+      ARENA_APPROVED: /arena/approved.json    # Arena's list of players the admin approved
     volumes:
       - ./saves:/app:ro
       - /workspace/data/gridiron-career-saves:/data
+      - /workspace/data/arena:/arena:ro
     networks: [web]
   league:
     build:
