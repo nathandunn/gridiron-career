@@ -624,7 +624,7 @@ func show_audible_button(on: bool) -> void:
 		_aud_btn.add_theme_font_size_override("font_size", fs + 10)
 		_aud_btn.add_theme_color_override("font_color", YELLOW)
 		_aud_btn.custom_minimum_size = Vector2(250, 78)
-		_aud_go = _primary(_button("GO", func(): main.audible_go()), fs + 14)
+		_aud_go = _primary(_button("GO (G)" if keys_shown() else "GO", func(): main.audible_go()), fs + 14)
 		_aud_go.custom_minimum_size = Vector2(130, 78)
 		_aud_row = HBoxContainer.new()
 		_aud_row.add_theme_constant_override("separation", 12)
@@ -648,7 +648,7 @@ func show_audible_button(on: bool) -> void:
 ## The window ticking down on the button.
 func audible_count(left: float) -> void:
 	if _aud_btn != null and _aud_btn.visible:
-		_aud_btn.text = "Tap to audible  %.1f" % maxf(left, 0.0)
+		_aud_btn.text = ("Tap to audible (A)  %.1f" if keys_shown() else "Tap to audible  %.1f") % maxf(left, 0.0)
 
 
 func show_resume(on: bool, text: String) -> void:
@@ -1768,12 +1768,49 @@ func _card_style(card: Button, gold: bool) -> void:
 		card.add_theme_stylebox_override(st, sb)
 
 
+## Keys on the play screen: 1-9 the cards in the order shown, Enter the coach's pick, K keep it
+## (on the audible screen), D deal again. Phones show no key hints.
+var _pick_keys: Array = []
+var _pick_coach := Callable()
+var _pick_keep := Callable()
+var _pick_deal := Callable()
+
+
+static func keys_shown() -> bool:
+	return not (OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile"))
+
+
+## A key on an open play screen; true if it did something.
+func pick_key(k: Key) -> bool:
+	if not any_overlay():
+		return false
+	if k >= KEY_1 and k <= KEY_9:
+		var i := int(k) - int(KEY_1)
+		if i < _pick_keys.size():
+			(_pick_keys[i] as Callable).call()
+			return true
+	elif (k == KEY_ENTER or k == KEY_KP_ENTER) and _pick_coach.is_valid():
+		_pick_coach.call()
+		return true
+	elif k == KEY_K and _pick_keep.is_valid():
+		_pick_keep.call()
+		return true
+	elif k == KEY_D and _pick_deal.is_valid():
+		_pick_deal.call()
+		return true
+	return false
+
+
 func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionary = {}, aud: Dictionary = {}) -> void:
 	# the clock and the down are on the scorebug, which stays up over this panel
 	var title: String = ("Call a play" if side == "offense" else "Call a defense") + " · " + String(Team.NAMES[team]) + " " + side
 	if not aud.is_empty():
 		title = "Audible? · " + ("your offense" if side == "offense" else "your defense")
 	var box := _open(title)
+	_pick_keys = []
+	_pick_coach = Callable()
+	_pick_keep = Callable()
+	_pick_deal = func(): main.redeal(side)
 	_roster_btn(team, func(): main.resume_panel())
 	if not aud.is_empty():
 		# the audible: your call and their look, and a big button to keep it
@@ -1783,7 +1820,8 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 		for a in aud.get("audibles", []):
 			if int(a["team"]) != team:
 				box.add_child(_label("They audibled: out of %s into %s (%s)" % [a["from"], a["to"], a["why"]], fs - 1, MAGENTA))
-		var keep := _primary(_button("KEEP IT:  %s" % String(aud[mk]), func(): main.audible_made({})), fs + 6)
+		_pick_keep = func(): main.audible_made({})
+		var keep := _primary(_button("KEEP IT:  %s%s" % [String(aud[mk]), "   (K)" if keys_shown() else ""], func(): main.audible_made({})), fs + 6)
 		keep.custom_minimum_size = Vector2(0, 64)
 		box.add_child(keep)
 		box.add_child(_label("Or check to one of these:", fs - 2, DIM))
@@ -1834,6 +1872,11 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 	var make := func(ci: int, w: float, hero: bool) -> Button:
 		var g2: Dictionary = hand[ci]
 		var p: Play = g2["play"]
+		var pick := func(): main.pick_made("off" if side == "offense" else "def", g2)
+		_pick_keys.append(pick)
+		if ci == coach_i:
+			_pick_coach = pick
+		var num := _pick_keys.size()
 		var card := Button.new()
 		var gold := ci == coach_i
 		_card_style(card, gold)
@@ -1874,6 +1917,8 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 			card.add_child(bwrap)
 			badge.reset_size.call_deferred()
 		var nm := (("%s · %s" % [p.name, "run" if p.kind == "run" else "pass"]) if side == "offense" else p.name).to_upper()
+		if keys_shown() and num <= 9:
+			nm = "%d  %s" % [num, nm]
 		var nl := _disp(nm, fs + (4 if hero else 1))
 		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		nl.clip_text = true

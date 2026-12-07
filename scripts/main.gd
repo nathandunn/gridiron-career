@@ -1190,8 +1190,31 @@ func injury_choice(slot: String, what: String) -> void:
 		hud.open_injuries(_broken_mine())
 
 
+## Keys: in the audible window A audibles, G (or Space / Enter) snaps it now; before any snap
+## of yours A opens the audible screen; on a play screen 1-9 pick a card, Enter the coach's
+## pick, K keeps the call (audible), D deals again.
+func _key(k: Key) -> bool:
+	if hud.pick_key(k):
+		return true
+	if _phase == "presnap" and not hud.any_overlay():
+		if _aud_ready and _aud_look > 0.0:
+			if k == KEY_A:
+				audible_pressed()
+				return true
+			if k in [KEY_G, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+				audible_go()
+				return true
+		elif k == KEY_A:
+			return audible_key()
+	return false
+
+
 ## Tap a robot on the field (between plays, or paused) to open his page.
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		if _key(event.keycode):
+			get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventMouseButton) or not (event as InputEventMouseButton).pressed:
 		return
 	if (event as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT or hud.any_overlay() or sim == null:
