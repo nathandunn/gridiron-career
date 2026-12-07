@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, height=device-height, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+		<meta name="theme-color" content="#05060d">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="apple-mobile-web-app-title" content="Gridiron">
+		<link rel="manifest" href="manifest.json">
+		<meta name="description" content="Gridiron Career: American football, eleven a side, where every coach, play and position brain is a short readable rule file you can edit in the browser.">
+		<title>Gridiron Career</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	/* the game handles every swipe itself: no browser scrolling, zoom or pull-to-refresh */
+	touch-action: none;
+	overscroll-behavior: none;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+/* -- back to apps (shared snippet - keep identical across apps) -- */
+.back-to-apps{display:inline-flex;align-items:center;gap:.4em;padding:6px 12px;border-radius:999px;
+	font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.02em;
+	text-decoration:none;white-space:nowrap;color:#f2f4f8;background:rgba(12,14,20,.72);
+	border:1px solid rgba(255,255,255,.3);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.back-to-apps:hover{background:rgba(12,14,20,.92);border-color:rgba(255,255,255,.62);color:#fff}
+.back-to-apps:focus-visible{outline:2px solid #7fd1ff;outline-offset:2px}
+.back-to-apps-row{margin:0 0 10px;text-align:left}
+.back-to-apps--pill{position:fixed;top:10px;left:10px;z-index:2147483000;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+@media (max-width:520px){.back-to-apps--pill{top:8px;left:8px}}
+
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #05060d;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-loading {
+	position: absolute;
+	bottom: 6%;
+	left: 0;
+	right: 0;
+	text-align: center;
+	color: #8b94a6;
+	font: 500 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+
+			/* phones are played upright: turned sideways, ask to turn back (the game stays portrait) */
+			#turn-back { display: none; }
+			@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+				#turn-back { display: flex; position: fixed; inset: 0; z-index: 9999; background: #0a0e16;
+					color: #eef2f8; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+					font: 600 18px system-ui, sans-serif; text-align: center; padding: 24px; }
+				#turn-back b { font: italic 800 28px system-ui, sans-serif; letter-spacing: .02em; color: #f5b82e; }
+			}
+		</style>
+		<style>
+			/* the Google sign-in, over the game while it's asked for */
+			#g-signin { display: none; position: fixed; inset: 0; z-index: 9000; background: rgba(6,9,14,.82);
+				align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+				color: #eef2f8; font: 600 16px system-ui, sans-serif; text-align: center; padding: 24px; }
+			#g-signin.on { display: flex; }
+			#g-signin button { background: none; border: 1px solid #3a4456; color: #c8d0dc; border-radius: 10px;
+				padding: 8px 18px; font: 600 14px system-ui, sans-serif; }
+			#g-signin a#g-signin-go { background: #f5b82e; color: #0a0e16; border-radius: 999px; padding: 12px 26px;
+				font: 700 16px system-ui, sans-serif; text-decoration: none; }
+			#g-signin .g-note { font: 500 13px system-ui, sans-serif; color: #9aa4b4; }
+		</style>
+		<script>
+		// Google sign-in for the game. This page is cross-origin isolated (headers.caddy), which
+		// Google's button and popup can't work under, so sign-in happens on /signin.html (left out
+		// of the isolation) in a tab opened by a real tap on the link below. That page hands the
+		// ID token back over a same-origin BroadcastChannel / localStorage; it waits in
+		// gcAuth.cred for the game to collect (and send to the save server, which checks it with
+		// Google). The game only ever calls show(), cancel(), take() and reads state.
+		window.gcAuth = {
+			cred: "", state: "",
+			show: function () {
+				document.getElementById("g-signin").classList.add("on");
+				this.state = "open";
+			},
+			cancel: function () { document.getElementById("g-signin").classList.remove("on"); this.state = "cancelled"; },
+			take: function () { var c = this.cred; this.cred = ""; return c; },
+			_got: function (m) {
+				// only while the game is asking, and only a fresh token (they last an hour; 5 min is plenty)
+				if (this.state !== "open" || !m || !m.cred || Date.now() - (m.t || 0) > 300000) return;
+				this.cred = m.cred; this.state = "done";
+				try { localStorage.removeItem("gc-auth-cred"); } catch (e) {}
+				document.getElementById("g-signin").classList.remove("on");
+			},
+			_check: function () {
+				try { var s = localStorage.getItem("gc-auth-cred"); if (s) this._got(JSON.parse(s)); } catch (e) {}
+			}
+		};
+		try { new BroadcastChannel("gc-auth").onmessage = function (e) { gcAuth._got(e.data); }; } catch (e) {}
+		window.addEventListener("storage", function (e) { if (e.key === "gc-auth-cred") gcAuth._check(); });
+		window.addEventListener("focus", function () { gcAuth._check(); });
+		document.addEventListener("visibilitychange", function () { if (!document.hidden) gcAuth._check(); });
+		</script>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+	</head>
+	<body>
+		<div id="g-signin"><div>Sign in to keep your career with your Google account</div>
+			<a id="g-signin-go" href="/signin.html" target="_blank">Sign in with Google</a>
+			<div class="g-note">It opens in a new tab - come back here when you're signed in.</div>
+			<button onclick="gcAuth.cancel()">Not now</button></div>
+		<div id="turn-back"><b>TURN YOUR PHONE UPRIGHT</b><span>Gridiron Career plays in portrait.</span></div>
+		<!--
+		  Back to apps: the shared snippet from hub-orchestrator/snippets, as a
+		  plain anchor rather than an in-engine button calling OS.shell_open.
+		  It is then a real link - middle-click, long-press, "open in new tab"
+		  and the browser's own back button all behave - and it is on screen
+		  while the WASM module is still downloading. The Godot UI keeps its
+		  top-left corner clear for it.
+		-->
+		<a class="back-to-apps back-to-apps--pill" href="https://apps.precogsoftwareservices.com">&#8592; Apps</a>
+
+
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--false fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-loading">Loading Gridiron Career&#8230;</div>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1326340,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			document.getElementById('status-loading')?.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		startEngine();
+	}
+
+	function startEngine() {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
