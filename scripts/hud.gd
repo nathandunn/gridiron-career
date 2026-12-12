@@ -742,9 +742,7 @@ func _build_controls() -> void:
 				i = k
 		main.set_speed(SPEEDS[(i + 1) % SPEEDS.size()]))
 	col.call(_speed_btn, "Speed")
-	col.call(_key(">>", "Skip drive", func():
-		hold.call()
-		main.skip_drive()), "Skip drive")
+	col.call(_key(">>", "Skip drive", func(): main.skip_drive()), "Skip drive")
 	_aud_toggle = _key("A", "Audibles", func():
 		if main.audible_key():
 			return
@@ -1377,36 +1375,8 @@ func open_teams(pregame := false) -> void:
 		b.add_theme_color_override("font_color", FieldView.COLORS[t].lightened(0.4))
 		sides.add_child(b)
 	var t: int = _teams_side
-	_section(box, "Offense (coach)")
+	var c := _scheme_sections(box, t, func(): open_teams(pregame))
 	var cur: String = main.coaches[t]
-	_chips(box, Library.names("coach"), cur, func(n):
-		main.coaches[t] = n
-		if t == 1 and Career.loaded:
-			Career.team(1)["coach"] = n
-			Career.save()
-		elif t == 0 and Career.loaded:
-			Career.set_my_schemes(n, main.defenses[0])
-		main.library_changed()
-		open_teams(pregame))
-	var c: Coach = Library.coach(cur)
-	if c != null:
-		box.add_child(_label(c.about, fs - 1, Color(0.8, 0.82, 0.85)))
-	# the defensive scheme: calls the defenses and picks the defensive brains
-	_section(box, "Defense")
-	var dcur: String = main.defenses[t]
-	var dnames: Array = ["(the coach's own)"] + Library.names("defense")
-	_chips(box, dnames, dcur if dcur != "" else dnames[0], func(n):
-		var dn: String = "" if n == dnames[0] else n
-		main.defenses[t] = dn
-		if t == 1 and Career.loaded:
-			Career.team(1)["defense"] = dn
-			Career.save()
-		elif t == 0 and Career.loaded:
-			Career.set_my_schemes(main.coaches[0], dn)
-		main.library_changed()
-		open_teams(pregame))
-	var dco: Coach = Library.defense(dcur)
-	box.add_child(_label(dco.about if dco != null else "Uses the defense rules and defensive lineup in %s's coach file." % cur, fs - 1, Color(0.8, 0.82, 0.85)))
 	var cf := HFlowContainer.new()
 	if lab:
 		cf.visible = false
@@ -1441,6 +1411,59 @@ func open_teams(pregame := false) -> void:
 		box.add_child(rrow)
 		rrow.add_child(_button("Roster, swaps and upgrades", func(): open_roster(t); _back = func(): open_teams(pregame)))
 		_spend_row(box, t, func(): open_teams(pregame))
+	_brains_grid(box, t, c)
+	_section(box, "Game length")
+	var q := [["3 min quarters", 180.0], ["5 min", 300.0], ["8 min", 480.0], ["15 min (full)", 900.0]]
+	var qf := HFlowContainer.new()
+	qf.add_theme_constant_override("h_separation", 6)
+	box.add_child(qf)
+	for e in q:
+		var b := _button(e[0], func(): main.qlen = e[1]; open_teams(pregame), true)
+		b.button_pressed = is_equal_approx(main.qlen, e[1])
+		qf.add_child(b)
+	if not pregame:
+		var go := _button("Start a new game with these teams", func(): close_overlay(false); main.new_game(true))
+		box.add_child(go)
+
+
+## The coach (offense) and the defense for side t: chips, and what each is about. Returns the
+## coach. `refresh` redraws whatever page they're on.
+func _scheme_sections(box: Control, t: int, refresh: Callable) -> Coach:
+	_section(box, "Offense (coach)")
+	var cur: String = main.coaches[t]
+	_chips(box, Library.names("coach"), cur, func(n):
+		main.coaches[t] = n
+		if t == 1 and Career.loaded:
+			Career.team(1)["coach"] = n
+			Career.save()
+		elif t == 0 and Career.loaded:
+			Career.set_my_schemes(n, main.defenses[0])
+		main.library_changed()
+		refresh.call())
+	var c: Coach = Library.coach(cur)
+	if c != null:
+		box.add_child(_label(c.about, fs - 1, Color(0.8, 0.82, 0.85)))
+	# the defensive scheme: calls the defenses and picks the defensive brains
+	_section(box, "Defense")
+	var dcur: String = main.defenses[t]
+	var dnames: Array = ["(the coach's own)"] + Library.names("defense")
+	_chips(box, dnames, dcur if dcur != "" else dnames[0], func(n):
+		var dn: String = "" if n == dnames[0] else n
+		main.defenses[t] = dn
+		if t == 1 and Career.loaded:
+			Career.team(1)["defense"] = dn
+			Career.save()
+		elif t == 0 and Career.loaded:
+			Career.set_my_schemes(main.coaches[0], dn)
+		main.library_changed()
+		refresh.call())
+	var dco: Coach = Library.defense(dcur)
+	box.add_child(_label(dco.about if dco != null else "Uses the defense rules and defensive lineup in %s's coach file." % cur, fs - 1, Color(0.8, 0.82, 0.85)))
+	return c
+
+
+## Brains by position for side t (the coach's pick or your own); takes from the next snap.
+func _brains_grid(box: Control, t: int, c: Coach) -> void:
 	_section(box, "Brains by position")
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -1472,20 +1495,21 @@ func open_teams(pregame := false) -> void:
 				main.picks[t].erase(g)
 			else:
 				main.picks[t][g] = opts[idx - 1]
+			main.library_changed()
 			_brain_about(g, t))
 		grid.add_child(ob)
-	_section(box, "Game length")
-	var q := [["3 min quarters", 180.0], ["5 min", 300.0], ["8 min", 480.0], ["15 min (full)", 900.0]]
-	var qf := HFlowContainer.new()
-	qf.add_theme_constant_override("h_separation", 6)
-	box.add_child(qf)
-	for e in q:
-		var b := _button(e[0], func(): main.qlen = e[1]; open_teams(pregame), true)
-		b.button_pressed = is_equal_approx(main.qlen, e[1])
-		qf.add_child(b)
-	if not pregame:
-		var go := _button("Start a new game with these teams", func(): close_overlay(false); main.new_game(true))
-		box.add_child(go)
+
+
+## Coach, defense and brains on a page of their own (from a quarter break): changes take from the
+## next snap; Back returns to where you were.
+func open_brains(t: int, back: Callable) -> void:
+	var box := _open("Coach and brains · " + (Career.team(t)["name"] if Career.loaded else Team.NAMES[t]))
+	box.add_child(_label("Changes take from the next snap.", fs - 2, DIM))
+	var c := _scheme_sections(box, t, func(): open_brains(t, back))
+	_brains_grid(box, t, c)
+	var done := _primary(_button("Back to the game", func(): back.call()), fs + 2)
+	box.add_child(done)
+	_back = back
 
 
 func _brain_about(g: String, t: int) -> void:
@@ -2364,6 +2388,15 @@ func show_stats(g: Game, mode: String, snap: Dictionary = {}, back := Callable()
 		row.add_child(mb)
 	if row.get_child_count() == 0:
 		row.queue_free()
+	if mode == "quarter":
+		# the break is the time to change how they play: coach, defense, brains
+		var me := 0
+		var nb := (main.picks[me] as Dictionary).size()
+		var cc := _card(box, "Coach and brains")
+		cc.add_child(_label("Offense: %s  ·  Defense: %s  ·  brains: %s" % [main.coaches[me],
+			main.defenses[me] if String(main.defenses[me]) != "" else "the coach's own",
+			("%d set by you" % nb) if nb > 0 else "the coach's picks"], fs - 1, Color(0.85, 0.9, 0.95)))
+		cc.add_child(_button("Change coach and brains", func(): open_brains(me, func(): show_stats(g, mode, snap, back))))
 	if mode == "quarter" and Career.loaded and _needs_fixing():
 		# a quarter break is the time to mend: anyone worn or missing a part, fix him here
 		_garage(box, func(): show_stats(g, mode, snap, back), "Repairs at the break")

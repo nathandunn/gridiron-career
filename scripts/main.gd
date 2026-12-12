@@ -310,6 +310,27 @@ func _ready() -> void:
 					hud._final_for = game
 					hud._stats_tab = String(args.get("tab", "summary"))
 					hud.show_stats(game, "final", {}, Callable())
+			"skiptest":
+				# Skip drive from an open play screen: one press, the drive plays out
+				for i in 120:
+					await get_tree().create_timer(0.25).timeout
+					if _phase == "pregame":
+						hud.close_overlay(false)
+						new_game(true)
+					if _phase == "special" and hud.any_overlay():
+						pick_made(_special_kind, game.coach_kick() if _special_kind == "kickoff" else game.coach_return())
+					if _phase == "picking" and hud.any_overlay():
+						break
+				var n0 := game.log.size()
+				var p0 := game.poss
+				var ph0 := _phase
+				skip_drive()
+				for i in 60:
+					await get_tree().create_timer(0.5).timeout
+					if game.poss != p0 or game.over:
+						break
+				await get_tree().create_timer(1.0).timeout
+				print("SKIPTEST from=%s plays=%d poss_changed=%s phase=%s overlay=%s" % [ph0, game.log.size() - n0, game.poss != p0, _phase, hud.any_overlay()])
 			"simpause":
 				# Sim to end, paused part way: it holds, and says so
 				sim_to_end()
@@ -812,6 +833,11 @@ var _pick_team := 0
 
 func _open_picker(side: String) -> void:
 	_picking_side = side
+	if _skip_drive and game.poss == _skip_poss:
+		# still the same drive: the coach keeps calling it
+		_phase = "picking"
+		_skip_pick.call_deferred(side)
+		return
 	_skip_drive = false
 	_phase = "picking"
 	var hand := _deal(side)
@@ -1339,8 +1365,38 @@ func next_view() -> String:
 	return cam.next_view()
 
 
+## Skip drive: the coaches call the rest of this drive and it plays out at once; you're back
+## for the next possession. From an open play screen it takes the coach's call there and then.
+var _skip_poss := -1
+
+
 func skip_drive() -> void:
 	_skip_drive = true
+	_skip_poss = game.poss if game != null else -1
+	if paused:
+		set_paused(false)
+	match _phase:
+		"picking":
+			hud.close_overlay(false)
+			_skip_pick(_picking_side)
+		"audible":
+			hud.close_overlay(false)
+			audible_made({})
+		"special":
+			hud.close_overlay(false)
+			var ck := game.coach_kick() if _special_kind == "kickoff" else (game.coach_try() if _special_kind == "try" else game.coach_return())
+			pick_made(_special_kind, ck)
+
+
+## While skipping: the coach's card from a fresh hand, without showing it.
+func _skip_pick(side: String) -> void:
+	var hand := _deal(side)
+	var coach := game.coach_suggest(side == "offense", hand)
+	var i := int(coach.get("index", 0))
+	if String(coach.get("call", "")) in ["punt", "field_goal"]:
+		pick_made("kick", String(coach["call"]))
+		return
+	pick_made("off" if side == "offense" else "def", hand[clampi(i, 0, hand.size() - 1)])
 
 
 func _resume_label() -> String:
