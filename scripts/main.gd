@@ -310,6 +310,14 @@ func _ready() -> void:
 					hud._final_for = game
 					hud._stats_tab = String(args.get("tab", "summary"))
 					hud.show_stats(game, "final", {}, Callable())
+			"simpause":
+				# Sim to end, paused part way: it holds, and says so
+				sim_to_end()
+				await get_tree().create_timer(1.5).timeout
+				set_paused(true)
+				var q0 := game.log.size()
+				await get_tree().create_timer(1.5).timeout
+				print("SIMPAUSE held=%s" % (game.log.size() == q0))
 			"fixtest":
 				sim_to_end()
 				while _phase == "simend":
@@ -1315,6 +1323,8 @@ func set_paused(p: bool) -> void:
 	if not paused and _phase in WAITING and not hud.any_overlay():
 		resume_panel()
 	hud.show_paused(paused and not (_phase in WAITING))
+	if _phase == "simend":
+		hud.set_progress(_sim_line())
 
 
 const WAITING := ["picking", "special", "qbreak", "injury", "pregame", "audible"]
@@ -1389,6 +1399,8 @@ func sim_to_end() -> void:
 	_sim_end = {"guard": 0, "t": 0.0, "log_n": game.log.size()}
 	_phase = "simend"
 	hud.show_board(true)        # the score and the running numbers stay up while it sims
+	if paused:
+		set_paused(false)
 
 
 var _sim_end := {}
@@ -1433,7 +1445,7 @@ static func _clock_txt(c: float) -> String:
 
 ## The running numbers while it sims: score, clock and each side's running and passing.
 func _sim_line() -> String:
-	var parts: Array = ["Simulating to the end - %s %s" % ["OT" if game.in_ot() else "Q%d" % mini(game.quarter, 4), _clock_txt(game.clock)]]
+	var parts: Array = ["%s - %s %s" % ["Sim to end PAUSED" if paused else "Simulating to the end","OT" if game.in_ot() else "Q%d" % mini(game.quarter, 4), _clock_txt(game.clock)]]
 	for t in 2:
 		var st: Dictionary = game.stats[t]
 		var nm: String = game.teams[t].get("club", Team.NAMES[t])
@@ -1576,7 +1588,9 @@ func _process(delta: float) -> void:
 		_batch_step()
 		return
 	if _phase == "simend":
-		_sim_end_step(delta)
+		# Pause holds the sim where it is (a box score or any panel opened holds it too)
+		if not paused and not hud.any_overlay():
+			_sim_end_step(delta)
 		return
 	# a panel that is waiting on you was closed: nothing happens until you come back to it
 	if _phase in WAITING:
