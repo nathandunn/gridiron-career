@@ -2097,10 +2097,10 @@ static func stat_line(d: Dictionary, side: String) -> String:
 			bits.append("%d catch%s, %d yds" % [int(d["rec"]), "" if int(d["rec"]) == 1 else "es", int(d["recyd"])])
 			if int(d["rectd"]) > 0: bits.append("%d TD catch%s" % [int(d["rectd"]), "" if int(d["rectd"]) == 1 else "es"])
 	else:
-		for kv in [["tkl", "tackle"], ["sack", "sack"], ["dint", "interception"], ["pbu", "pass broken up"], ["ff", "forced fumble"], ["fr", "fumble recovery"], ["dtd", "TD"]]:
-			var n := int(d[kv[0]])
+		for kv in [["tkl", "tackle"], ["tfl", "tackle for loss"], ["sack", "sack"], ["dint", "interception"], ["pbu", "pass broken up"], ["ff", "forced fumble"], ["fr", "fumble recovery"], ["dtd", "TD"]]:
+			var n := int(d.get(kv[0], 0))
 			if n > 0:
-				bits.append("%d %s%s" % [n, kv[1], "" if n == 1 or kv[0] == "pbu" else "s"])
+				bits.append("%d %s" % [n, kv[1] if n == 1 or kv[0] == "pbu" else ("tackles for loss" if kv[0] == "tfl" else kv[1] + "s")])
 	return ", ".join(bits)
 
 

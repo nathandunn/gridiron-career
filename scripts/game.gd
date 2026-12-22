@@ -1497,7 +1497,7 @@ func _advance_down(gain: float, goal_to_go := false) -> void:
 
 ## The player box score.
 const PSTAT_KEYS := ["cmp", "att", "pyd", "ptd", "int", "sk", "skyd", "car", "ryd", "rtd", "rlong",
-	"tgt", "rec", "recyd", "rectd", "reclong", "tkl", "sack", "dint", "pbu", "bat", "ff", "fr", "mt", "dtd", "fum",
+	"tgt", "rec", "recyd", "rectd", "reclong", "tkl", "tfl", "sack", "dint", "pbu", "bat", "ff", "fr", "mt", "dtd", "fum",
 	"kr", "kryd", "krtd", "krlong", "pr", "pryd", "prtd", "prlong", "fc"]
 
 
@@ -1572,6 +1572,10 @@ func _player_stats(sim: PlaySim, off_t: int, gain: float) -> void:
 			_add(off_t, ks.substr(7), "fum")
 	if st.has("tackler") and r["why"] in ["tackle", "sack"] or (st.has("tackler") and st.has("ff_by")):
 		_add(def_t if offense_carrier else off_t, String(st["tackler"]), "tkl")
+		# a tackle for loss: the ball carrier brought down behind the line (a sack is its own stat)
+		if r["why"] == "tackle" and offense_carrier and gain < 0.0:
+			_add(def_t, String(st["tackler"]), "tfl")
+			stats[def_t]["tfl"] = int(stats[def_t].get("tfl", 0)) + 1
 	if st.has("pbu_by"):
 		_add(def_t, String(st["pbu_by"]), "pbu")
 		stats[def_t]["pbu"] = int(stats[def_t].get("pbu", 0)) + 1

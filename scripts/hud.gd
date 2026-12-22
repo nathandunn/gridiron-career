@@ -2725,8 +2725,8 @@ func _player_tables(box: Control, ps: Dictionary, per: int, team: Dictionary, tr
 		["Returns", ["KR", "YDS", "PR", "YDS", "FC", "LNG", "TD"], func(s): return v.call(s, "kr") + v.call(s, "pr") + v.call(s, "fc") > 0,
 			func(s): return [fmt.call(v.call(s, "kr")), fmt.call(v.call(s, "kryd")), fmt.call(v.call(s, "pr")), fmt.call(v.call(s, "pryd")), fmt.call(v.call(s, "fc")),
 				str(int(round(maxf(float(ps[s].get("krlong", 0.0)), float(ps[s].get("prlong", 0.0)))))), fmt.call(v.call(s, "krtd") + v.call(s, "prtd"))], "kryd"],
-		["Defense", ["TKL", "SK", "INT", "PBU", "BAT", "FF"], func(s): return Play.DEFENSE_SLOTS.has(s) and (v.call(s, "tkl") + v.call(s, "sack") + v.call(s, "dint") + v.call(s, "pbu") + v.call(s, "ff")) > 0,
-			func(s): return [fmt.call(v.call(s, "tkl")), fmt.call(v.call(s, "sack")), fmt.call(v.call(s, "dint")), fmt.call(v.call(s, "pbu")), fmt.call(v.call(s, "bat")), fmt.call(v.call(s, "ff"))], "tkl"],
+		["Defense", ["TKL", "TFL", "SK", "INT", "PBU", "BAT", "FF"], func(s): return Play.DEFENSE_SLOTS.has(s) and (v.call(s, "tkl") + v.call(s, "sack") + v.call(s, "dint") + v.call(s, "pbu") + v.call(s, "ff")) > 0,
+			func(s): return [fmt.call(v.call(s, "tkl")), fmt.call(v.call(s, "tfl")), fmt.call(v.call(s, "sack")), fmt.call(v.call(s, "dint")), fmt.call(v.call(s, "pbu")), fmt.call(v.call(s, "bat")), fmt.call(v.call(s, "ff"))], "tkl"],
 	]
 	for tb in tables:
 		var slots: Array = ps.keys().filter(tb[2])
@@ -3609,6 +3609,7 @@ func _box_score(box: Control, stats: Array, per: Array, names: Array) -> void:
 	rows.append(["Pass C/A, yds (avg)", _pass_line(stats[0], per[0]), _pass_line(stats[1], per[1])])
 	rows.append(["Rush car-yds (avg)", _rush_line(stats[0], per[0]), _rush_line(stats[1], per[1])])
 	rows.append(["Sacks taken", "%.1f" % f.call(0, "sacks"), "%.1f" % f.call(1, "sacks")])
+	rows.append(["Tackles for loss (made)", "%.1f" % f.call(0, "tfl"), "%.1f" % f.call(1, "tfl")])
 	rows.append(["Turnovers", "%.1f" % f.call(0, "turnovers"), "%.1f" % f.call(1, "turnovers")])
 	rows.append(["  interceptions thrown", "%.1f" % f.call(0, "ints"), "%.1f" % f.call(1, "ints")])
 	rows.append(["  fumbles lost", "%.1f" % f.call(0, "fumbles"), "%.1f" % f.call(1, "fumbles")])

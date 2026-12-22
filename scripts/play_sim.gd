@@ -13,6 +13,9 @@ extends RefCounted
 
 const DT := 1.0 / 30.0
 const SIDELINE := 26.67
+const ROUTE_EDGE := 2.0     # a route's furthest point from the sideline
+const THROW_EDGE := 1.5     # a QB won't aim a catch nearer the sideline than this
+const WALL := 0.4           # players are held this far inside the sideline
 const BRAIN_EVERY := 0.1
 const PLAY_CAP := 14.0
 const REACH := 1.3          # catch radius around where the ball comes down
@@ -598,7 +601,9 @@ func _build_route(p: P) -> void:
 		var q: Vector2 = w[k]
 		if q.y > back:
 			cut = true
-		w[k] = Vector2(clampf(q.x, -SIDELINE + 0.6, SIDELINE - 0.6), minf(q.y, back))
+		# routes stay on the field: nobody runs a pattern to the sideline paint (arena rules -
+		# the ball may go out, the play is made inside)
+		w[k] = Vector2(clampf(q.x, -SIDELINE + ROUTE_EDGE, SIDELINE - ROUTE_EDGE), minf(q.y, back))
 	if cut:
 		stop = true
 	p.route = w
@@ -1005,6 +1010,21 @@ func _drive_bounce(p: P) -> void:
 			_toward(p, ball_pos + Vector2((p.pos.x - ball_pos.x) * 0.6, -3.0), 0.6, 0.0)
 		return
 	_toward(p, ball_pos + Vector2((p.pos.x - ball_pos.x) * 0.6, -4.0), 1.0, 0.0)
+
+
+## Arena rules: the ball can go out, but nobody makes a play out there. A player who reaches
+## the sideline is held on it (his outward step stopped), unless he is a ball carrier told to
+## get out of bounds.
+func _wall(p: P) -> void:
+	var lim := SIDELINE - WALL
+	if absf(p.pos.x) <= lim:
+		return
+	if p == carrier and p.intent == "out_of_bounds":
+		return
+	var sg := signf(p.pos.x)
+	p.pos.x = sg * lim
+	if p.vel.x * sg > 0.0:
+		p.vel.x = 0.0
 
 
 func run_to_end() -> Dictionary:
@@ -1579,7 +1599,7 @@ func _open(qb: P, r: P) -> float:
 	var lc := _lead(qb, r)
 	var c: Vector2 = lc[0]
 	var T: float = lc[1]
-	if absf(c.x) > SIDELINE - 0.4 or c.y > to_goal + 9.5:
+	if absf(c.x) > SIDELINE - THROW_EDGE or c.y > to_goal + 9.5:
 		return -99.0
 	var margin := 99.0
 	for e: P in dfn:
@@ -2044,7 +2064,7 @@ func _run_route(p: P) -> void:
 		elif p.route.size() >= 2:
 			var dir := (p.route[p.route.size() - 1] - p.route[p.route.size() - 2] as Vector2).normalized()
 			_set_want(p, dir * p.spd())
-			if absf(p.pos.x) > SIDELINE - 1.0:
+			if absf(p.pos.x) > SIDELINE - ROUTE_EDGE - 1.0:
 				_set_want(p, Vector2(0, p.spd()))
 		else:
 			_settle(p)
@@ -3514,6 +3534,7 @@ func _move_all() -> void:
 				acc *= float(K.get("plant", 1.6)) * (0.75 + 0.5 * float(p.body.get("agility", 0.5)))
 			p.vel = p.vel.move_toward(want, acc * DT * (2.5 if want.length() < p.vel.length() - 0.5 else 1.0))
 		p.pos += p.vel * DT
+		_wall(p)
 		if p.vel.length() > 0.5 and t >= float(p.mem.get("_peek_until", -1.0)):
 			p.face = p.face.slerp(p.vel.normalized(), 0.2)
 	# a blocker stays square in front of his man
