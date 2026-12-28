@@ -2523,7 +2523,7 @@ func _pay_cards(box: Control, names: Array) -> void:
 		nl.add_theme_font_override("font", BODY_B)
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.add_child(nl)
-		head.add_child(_disp("+$" + _commas(int(sl["total"])), fs + 8, MAGENTA, false))
+		head.add_child(_disp(("+$" if int(sl["total"]) >= 0 else "-$") + _commas(absi(int(sl["total"]))), fs + 8, MAGENTA if int(sl["total"]) >= 0 else BAD, false))
 		var grid := GridContainer.new()
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 12)
@@ -2532,7 +2532,7 @@ func _pay_cards(box: Control, names: Array) -> void:
 			var a := _label(String(l[0]), fs - 2, DIM)
 			a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			grid.add_child(a)
-			var b := _label("$" + _commas(int(l[1])), fs - 2, Color(0.9, 0.92, 0.95))
+			var b := _label(("$" if int(l[1]) >= 0 else "-$") + _commas(absi(int(l[1]))), fs - 2, Color(0.9, 0.92, 0.95) if int(l[1]) >= 0 else BAD)
 			b.autowrap_mode = TextServer.AUTOWRAP_OFF
 			b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			grid.add_child(b)
@@ -2544,7 +2544,7 @@ func _pay_cards(box: Control, names: Array) -> void:
 		var rows: Array = []
 		if sl.has("start"):
 			rows.append(["Purse at kickoff", "$" + _commas(int(sl["start"])), Color(0.85, 0.88, 0.92)])
-			rows.append(["Earned", "+$" + _commas(int(sl["total"])), GOOD])
+			rows.append(["Earned, less upkeep", ("+$" if int(sl["total"]) >= 0 else "-$") + _commas(absi(int(sl["total"]))), GOOD if int(sl["total"]) >= 0 else BAD])
 			if int(sl.get("spent", 0)) > 0:
 				rows.append(["Spent (repairs%s)" % (", upgrades" if t == 1 else ""), "-$" + _commas(int(sl["spent"])), BAD])
 		rows.append(["Purse now", "$" + _commas(int(sl.get("purse", Career.money(t)))), MAGENTA if t == 0 else Color.WHITE])
@@ -2561,7 +2561,7 @@ func _pay_cards(box: Control, names: Array) -> void:
 
 
 func _standings_card(box: Control) -> void:
-	var st := _card(box, "Standings", Color(0, 0, 0, 0), "W-L-T and points for and against; OVR is each club's team rating now. Each rival plays you twice; best record is champion. Pay a game: win $1,300 (tie $700), $250 a touchdown, $200 a takeaway, $100 a big play (20+ yards) or sack, $50 a big hit, $25 a first down.")
+	var st := _card(box, "Standings", Color(0, 0, 0, 0), "W-L-T and points for and against; OVR is each club's team rating now. Each rival plays you twice; best record is champion. Pay a game: win $1,300 (tie $700), $250 a touchdown, $200 a takeaway, $100 a big play (20+ yards) or sack, $50 a big hit, $25 a first down; less upkeep of $%d for every robot you keep." % Career.UPKEEP)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 14)
@@ -3288,8 +3288,9 @@ func open_next() -> void:
 		var adv := m.get_string(4)
 		if adv != "even":
 			sc.add_child(_label(adv[0].to_upper() + adv.substr(1), fs - 3, col))
+	_scout_calls(sc, String(opp["name"]))
 	# the table
-	var st := _card(box, "Standings", Color(0, 0, 0, 0), "W-L-T and points for and against; OVR is each club's team rating now. Each rival plays you twice; best record is champion. Pay a game: win $1,300 (tie $700), $250 a touchdown, $200 a takeaway, $100 a big play (20+ yards) or sack, $50 a big hit, $25 a first down.")
+	var st := _card(box, "Standings", Color(0, 0, 0, 0), "W-L-T and points for and against; OVR is each club's team rating now. Each rival plays you twice; best record is champion. Pay a game: win $1,300 (tie $700), $250 a touchdown, $200 a takeaway, $100 a big play (20+ yards) or sack, $50 a big hit, $25 a first down; less upkeep of $%d for every robot you keep." % Career.UPKEEP)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 14)
@@ -3450,6 +3451,61 @@ func _garage(box: Control, refresh: Callable, head := "1 · Repairs") -> void:
 				rs.disabled = Career.money(0) < r2
 				rs.add_theme_color_override("font_color", MAGENTA)
 				bv.add_child(rs)
+
+
+## Their play calls, from every league game watched: by down and distance, how often they run
+## (or blitz, or play man or zone) and their three favourite calls.
+const SCOUT_WORD := {"run": "run", "pass": "pass", "man": "man", "zone": "zone", "blitz": "blitz", "kick": "kick"}
+
+
+func _scout_calls(sc: Control, club: String) -> void:
+	var rep := Career.scout_report(club)
+	sc.add_child(_eyebrow("Their calls"))
+	if int(rep["games"]) == 0:
+		sc.add_child(_label("No film on them yet: every league game they play goes in the book.", fs - 2, DIM))
+		return
+	sc.add_child(_label("From %d game%s of film. Tap a side." % [int(rep["games"]), "" if int(rep["games"]) == 1 else "s"], fs - 3, DIM))
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	sc.add_child(tabs)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 6)
+	sc.add_child(body)
+	var show := func(side: String) -> void:
+		for c in body.get_children():
+			c.queue_free()
+		var calls: Dictionary = rep[side]
+		if calls.is_empty():
+			body.add_child(_label("Nothing yet.", fs - 2, DIM))
+		for sit in Career.SCOUT_SITS:
+			if not calls.has(sit):
+				continue
+			var r: Dictionary = calls[sit]
+			var hr := HBoxContainer.new()
+			body.add_child(hr)
+			var hl := _label(sit, fs - 1, Color(0.94, 0.95, 0.97))
+			hl.add_theme_font_override("font", BODY_B)
+			hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hr.add_child(hl)
+			var lean: Array = (r["lean"] as Array).map(func(x): return "%s %d%%" % [SCOUT_WORD.get(x[0], x[0]), int(x[1])])
+			var ll := _label(" · ".join(lean) + "  (%d)" % int(r["n"]), fs - 2, TEAM_COL[1].lightened(0.35))
+			ll.autowrap_mode = TextServer.AUTOWRAP_OFF
+			hr.add_child(ll)
+			var tops: Array = (r["top"] as Array).map(func(x): return "%s %d%%" % [x[0], int(x[1])])
+			body.add_child(_label(", ".join(tops), fs - 3, DIM))
+	var bs: Array = []
+	for side in ["off", "def"]:
+		var sd: String = side
+		var b := _button("Their offense" if side == "off" else "Their defense", func():
+			for x in bs:
+				x.button_pressed = x.get_meta("side") == sd
+			show.call(sd), true)
+		b.set_meta("side", side)
+		b.set_meta("nav", true)
+		b.button_pressed = side == "off"
+		bs.append(b)
+		tabs.add_child(b)
+	show.call("off")
 
 
 ## Upgrades and the robot market.
@@ -4033,9 +4089,9 @@ var _clear_armed := -1
 func open_slots() -> void:
 	Slots.ensure()
 	var box := _open("Save slots")
-	box.add_child(_label("Each slot is a whole set: your club, the season, the purse, every robot, and the brains and plays you've written. It saves itself after every change, and the cloud keeps all the slots.", fs - 2, DIM))
+	box.add_child(_label("Each slot is a whole set: your club, the season, the purse, every robot, and the brains and plays you've written. It saves itself after every change, and the cloud keeps all the slots. Ironman: no going back. A game cut short is played out by the coaches and counts.", fs - 2, DIM))
 	if Career.data.has("in_game"):
-		box.add_child(_label("A game is under way: changing slot drops it, and it starts again from kickoff when you come back.", fs - 2, WARN))
+		box.add_child(_label("A game is under way: change slot now and the coaches play it out for you when you come back. It counts.", fs - 2, WARN))
 	for i in Slots.N:
 		var k := i
 		var cd := _card(box)
@@ -4749,8 +4805,9 @@ func _open_trade(r: Dictionary, id: String, c: Dictionary) -> void:
 
 ## Your robots that lost parts: for each, put in the best sub, bolt on junk, or play on.
 func open_injuries(slots: Array) -> void:
-	var box := _open("Broken robots" + _purse())
-	box.add_child(_label("Choose for each, then play on.", fs - 2, DIM))
+	var box := _open("Something broke" + _purse())
+	var kit_n: int = main.game.kit_left(0)
+	box.add_child(_label("Repair kit: %d of %d left this half. Each fix uses one; anything else is fixed at the quarter break. Nobody comes off the bench unless a robot can't stand." % [kit_n, Game.KIT_PER_HALF], fs - 2, WARN if kit_n == 0 else DIM))
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 8)
 	box.add_child(top)
@@ -4837,19 +4894,21 @@ func open_injuries(slots: Array) -> void:
 		q.tooltip_text = "What this part does"
 		hr.add_child(q)
 		cd.add_child(hl)
-		# junk, stock, or what he had - the one that puts him back as he was is gold
+		# junk, stock, or what he had - the one that puts him back as he was is gold; each a kit use
 		var part_names := " and ".join(names)
-		choice.call(cd, "Junk %s  $%d%s" % [part_names, junk_cost, "  (as he was)" if orig == "Junk" else ""], o_junk,
-			func(): main.injury_choice(s, "junk"), Career.money(0) >= junk_cost, orig == "Junk")
-		choice.call(cd, "Stock %s  $%d%s" % [part_names, stock_cost, "  (as he was)" if orig == "Stock" else ""], Robot.overall_if(r, "stock"),
-			func(): main.injury_choice(s, "stock"), Career.money(0) >= stock_cost, orig == "Stock")
-		if orig not in ["Junk", "Stock"]:
-			choice.call(cd, "%s %s  $%d  (as he was)" % [orig if orig != "mixed" else "Original", part_names, orig_cost], o_full,
-				func(): main.injury_choice(s, "restore"), Career.money(0) >= orig_cost, true)
+		var kit_tag := "  · kit" if kit_n > 0 else ""
+		if kit_n > 0:
+			choice.call(cd, "Junk %s  $%d%s%s" % [part_names, junk_cost, "  (as he was)" if orig == "Junk" else "", kit_tag], o_junk,
+				func(): main.injury_choice(s, "junk"), Career.money(0) >= junk_cost, orig == "Junk")
+			choice.call(cd, "Stock %s  $%d%s%s" % [part_names, stock_cost, "  (as he was)" if orig == "Stock" else "", kit_tag], Robot.overall_if(r, "stock"),
+				func(): main.injury_choice(s, "stock"), Career.money(0) >= stock_cost, orig == "Stock")
+			if orig not in ["Junk", "Stock"]:
+				choice.call(cd, "%s %s  $%d  (as he was)%s" % [orig if orig != "mixed" else "Original", part_names, orig_cost, kit_tag], o_full,
+					func(): main.injury_choice(s, "restore"), Career.money(0) >= orig_cost, true)
 		if Robot.can_play(r):
-			choice.call(cd, "Play on without it", o_now, func(): main.injury_choice(s, "play_on"))
+			choice.call(cd, "Play on: fix him at the quarter break", o_now, func(): main.injury_choice(s, "play_on"), true, kit_n == 0)
 		else:
-			cd.add_child(_label("He can't play like this.", fs - 2, WARN))
+			cd.add_child(_label("He can't play like this: %s." % ("use the kit or send someone in" if kit_n > 0 else "send someone in"), fs - 2, WARN))
 		if Career.money(0) < junk_cost and not Robot.can_play(r):
 			var any_sub := false
 			for bb in Career.team(0)["bench"]:
@@ -4857,8 +4916,9 @@ func open_injuries(slots: Array) -> void:
 					any_sub = true
 			if not any_sub:
 				choice.call(cd, "Emergency junk (purse empty, nobody on the bench)", -1, func(): main.injury_choice(s, "emergency"))
-		# or anyone healthy off the bench, from any position - his own kind first
-		_bench_subs(cd, tm, s, choice)
+		# a robot who can't stand: anyone healthy off the bench, from any position - his own kind first
+		if not Robot.can_play(r):
+			_bench_subs(cd, tm, s, choice)
 	if Career.loaded and not Career.exhibition():
 		# a broken returner (or any change of mind): who fields kicks and punts from here on
 		var rc := _card(box, "Returners")

@@ -782,7 +782,32 @@ func _build_ui() -> void:
 			Career.wiped = ""
 		if Career.interrupted:
 			Career.interrupted = false
-			hud.toast("GAME RESET\nYour last game was cut short: back to kickoff, purse and robots as they were", 4.0)
+			_coaches_finish()
+
+
+## Ironman: a game cut short (the page closed, the slot changed) isn't played again. The coaches
+## play it out from kickoff and it counts - the result, the pay, the wear, the table.
+func _coaches_finish() -> void:
+	hud.close_overlay(false)
+	new_game(true)
+	var guard := 0
+	while not game.over and guard < 2000:
+		guard += 1
+		var snap := game.next_snap({"coach_off": true, "coach_def": true})
+		if snap["kind"] != "play":
+			continue
+		var s2 := game.make_sim()
+		s2.run_to_end()
+		Batch._fold_tally(game, s2)
+		game.finish(s2)
+		for t in 2:
+			game.coach_fixes(t)
+	_seen_q = game.quarter_ends.size()
+	print("COACHES_FINISHED %s snaps=%d" % [game.score, guard])
+	hud.toast("COACHES FINISHED IT\nYour last game was cut short, so the coaches played it out from kickoff. It counts.", 6.0)
+	_phase = "after"
+	_wait = 0.0
+	_next()
 
 
 ## A phone's canvas is in device pixels: scale the 2D up so the text is readable.
@@ -1234,6 +1259,13 @@ func _broken_mine() -> Array:
 func injury_choice(slot: String, what: String) -> void:
 	var tm: Dictionary = game.teams[0]
 	var r := my_bot(slot)
+	# mid-quarter: a repair takes a use of the repair kit; a sub only for a robot who can't stand
+	if what in ["junk", "stock", "restore", "buy"] and not game.kit_use(0):
+		hud.open_injuries(_broken_mine())
+		return
+	if what.begins_with("sub:") and Robot.can_play(r):
+		hud.open_injuries(_broken_mine())
+		return
 	if what.begins_with("sub:") and slot in ["K", "P"]:
 		Career.swap_special(tm["special"], tm["bench"], slot, what.substr(4))
 	elif what.begins_with("sub:"):
@@ -1767,7 +1799,7 @@ func _process(delta: float) -> void:
 						# test hook: the coach decides for you
 						for s3 in _broken_mine():
 							if (game.teams[0]["roster"] as Dictionary).has(s3) and not Robot.lost_parts(my_bot(s3)).is_empty():
-								Career.coach_fix(game.teams[0]["roster"], game.teams[0].get("bench", []), s3)
+								Career.coach_fix(game.teams[0]["roster"], game.teams[0].get("bench", []), s3, not Robot.can_play(my_bot(s3)))
 							elif not Robot.lost_parts(my_bot(s3)).is_empty():
 								for k in Robot.lost_parts(my_bot(s3)):
 									Career.buy_junk(0, my_bot(s3), k, true)

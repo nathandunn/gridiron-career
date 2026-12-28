@@ -683,12 +683,15 @@ static func swap_special(special: Dictionary, bench: Array, slot: String, who: S
 
 ## What a coach does about a broken robot at `slot`: put in a better sub if there is one,
 ## else bolt junk on whatever is missing. Returns a line for the log, or "".
-static func coach_fix(starters: Dictionary, bench: Array, slot: String) -> String:
+static func coach_fix(starters: Dictionary, bench: Array, slot: String, allow_sub := true) -> String:
 	var r: Dictionary = starters[slot]
-	var qb_line := qb_arms(starters) if slot == "QB" else ""
+	var qb_line := qb_arms(starters) if slot == "QB" and allow_sub else ""
 	var lost := Robot.lost_parts(r)
 	if lost.is_empty():
 		return qb_line
+	# mid-quarter nobody comes off the bench unless the broken robot can't stand
+	if not allow_sub and Robot.can_play(r):
+		bench = []
 	var sub := best_sub(bench, slot)
 	var patched := Robot.effective_overall(r)
 	for k in lost:
@@ -941,6 +944,7 @@ static func buy_repair(t: int, robot: Dictionary, k: String) -> bool:
 ## Earned in the game: about $3,000 for an average win and $1,000 for an average loss (measured
 ## over 40 games), more for a big day. Repairs, upgrades and new robots come out of it.
 const RESULT_PAY := {"win": 1300, "tie": 700, "loss": 0}
+const UPKEEP := 12        # a robot's keep, each game (starters, kickers and bench alike)
 const EARN := [["td", "Touchdowns", 250], ["big", "Big plays (20+ yds)", 100], ["sacks", "Sacks", 100],
 	["takeaways", "Takeaways", 200], ["hits", "Big hits (parts knocked off)", 50], ["first_downs", "First downs", 25]]
 
@@ -985,7 +989,16 @@ static func pay_lines(g: Game, t: int) -> Array:
 		var n := int(got[e[0]])
 		if n > 0:
 			lines.append(["%s x%d" % [e[1], n], n * int(e[2])])
+	# upkeep: every robot on the books costs its keep each game, so a big bench costs money
+	var n_bots := upkeep_count(g.teams[t])
+	if n_bots > 0:
+		lines.append(["Upkeep (%d robots x $%d)" % [n_bots, UPKEEP], -n_bots * UPKEEP])
 	return lines
+
+
+## Every robot a side has: starters, the kicker and punter, and the bench.
+static func upkeep_count(side: Dictionary) -> int:
+	return (side.get("roster", {}) as Dictionary).size() + (side.get("special", {}) as Dictionary).size() + (side.get("bench", []) as Array).size()
 
 
 ## Pay as it happens (a setting): after each play, whatever a club has earned since the last
@@ -1021,6 +1034,8 @@ static func pay_game(g: Game) -> Array:
 		for ln in lines:
 			total += int(ln[1])
 		add_money(t, total - int(live[t]))      # what was paid during the game is already in
+		if money(t) < 0:
+			add_money(t, -money(t))             # upkeep can empty a purse, never put it in debt
 		slips.append({"lines": lines, "total": total, "name": String(team(t)["name"]), "purse": money(t)})
 	save()
 	slips[1]["news"] = club_ready(1)     # the rival repairs, then spends with Best buy
@@ -1957,6 +1972,73 @@ static func _record(rec: Dictionary, us: int, them: int) -> void:
 
 
 ## After your game: record it, play the week's other game, pay the other clubs, let them shop,
+## ---- scouting: what each club calls, by down and distance --------------------------------------
+## Every league game is watched: each snap's call goes in the book under the club that made it.
+const SCOUT_SITS := ["1st down", "2nd & long", "2nd & short", "3rd & long", "3rd & short", "4th down"]
+
+
+static func scout_sit(down: int, to_go: float) -> String:
+	if down <= 1:
+		return "1st down"
+	if down >= 4:
+		return "4th down"
+	var long := to_go > 3.0
+	return ("2nd" if down == 2 else "3rd") + (" & long" if long else " & short")
+
+
+static func scout_game(g: Game, names: Array) -> void:
+	if not data.has("scout"):
+		data["scout"] = {}
+	var book: Dictionary = data["scout"]
+	for t in 2:
+		var nm := String(names[t])
+		if not book.has(nm):
+			book[nm] = {"games": 0, "off": {}, "def": {}}
+		book[nm]["games"] = int(book[nm]["games"]) + 1
+	for e in g.log:
+		if String(e.get("kind", "")) != "play" or e.get("return", false) or not e.has("down"):
+			continue
+		var on_off := int(e.get("team", 0))
+		var sit := scout_sit(int(e["down"]), float(e.get("to_go", 10.0)))
+		for side in ["off", "def"]:
+			var who := on_off if side == "off" else 1 - on_off
+			var call := String(e.get(side, ""))
+			if call == "":
+				continue
+			var s: Dictionary = book[String(names[who])][side]
+			if not s.has(sit):
+				s[sit] = {}
+			s[sit][call] = int(s[sit].get(call, 0)) + 1
+
+
+## The book on a club: for each situation, how often it runs (or blitzes, plays man or zone) and
+## its favourite calls. {"games": n, "off": {sit: {"n", "lean", "top": [[call, pct]]}}, "def": ...}
+static func scout_report(club: String) -> Dictionary:
+	var book: Dictionary = data.get("scout", {}).get(club, {})
+	var out := {"games": int(book.get("games", 0)), "off": {}, "def": {}}
+	for side in ["off", "def"]:
+		var calls: Dictionary = book.get(side, {})
+		for sit in SCOUT_SITS:
+			if not calls.has(sit):
+				continue
+			var c: Dictionary = calls[sit]
+			var n := 0
+			var kinds := {}
+			for k in c:
+				n += int(c[k])
+				var pl: Play = Library.play(k)
+				var kd := pl.kind if pl != null else ("kick" if side == "off" else "special")
+				kinds[kd] = int(kinds.get(kd, 0)) + int(c[k])
+			var top: Array = c.keys()
+			top.sort_custom(func(a, b): return int(c[a]) > int(c[b]))
+			var lean: Array = []
+			for kd in kinds:
+				lean.append([kd, roundi(100.0 * kinds[kd] / n)])
+			lean.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+			out[side][sit] = {"n": n, "lean": lean, "top": top.slice(0, 3).map(func(k): return [k, roundi(100.0 * c[k] / n)])}
+	return out
+
+
 ## and move on a week. Returns lines for the final box score.
 static func finish_week(g: Game) -> Array:
 	var sn := season()
@@ -2015,6 +2097,7 @@ static func finish_week(g: Game) -> Array:
 			var club: Dictionary = [a, b][side]
 			for ln in pay_lines(og, side):
 				club["money"] = int(club.get("money", 0)) + int(ln[1])
+			club["money"] = maxi(int(club["money"]), 0)
 		var keep := int(sn["opp"])
 		for ci in [int(pair[0]) - 1, int(pair[1]) - 1]:
 			sn["opp"] = ci
@@ -2027,6 +2110,8 @@ static func finish_week(g: Game) -> Array:
 		sn["results"].append(line)
 		lines.append("Elsewhere: %s %d - %d %s" % [a["name"], og.score[0], og.score[1], b["name"]])
 	_awards(games, "Week %d" % wk)
+	for gm in games:
+		scout_game(gm[0], [String(gm[1]["name"]), String(gm[2]["name"])])
 	sn["week"] = wk + 1
 	restock()
 	if wk == WEEKS:
