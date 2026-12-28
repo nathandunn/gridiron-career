@@ -19,6 +19,15 @@ static var _order := {}        # kind -> [names]
 static var _edits := {}        # kind -> name -> source
 static var _parsed := {}       # kind -> name -> object
 static var _loaded := false
+static var on_save := Callable()   # told after the edits are written (the game keeps them in its save slot)
+
+
+## Forget everything loaded, edits included: the next ensure() reads it all again.
+static func forget_all() -> void:
+	for k in _kinds:
+		_edits[k] = {}
+		_parsed[k] = {}
+	_loaded = false
 
 
 static func register(kind: String, dir: String, ext: String, parse: Callable, check: Callable = Callable()) -> void:
@@ -87,6 +96,9 @@ static func _save_edits() -> void:
 	var f := FileAccess.open(EDITS, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(_edits))
+		f.close()
+	if on_save.is_valid():
+		on_save.call()
 
 
 static func _reparse(kind: String, n: String) -> void:

@@ -331,6 +331,50 @@ func _ready() -> void:
 						break
 				await get_tree().create_timer(1.0).timeout
 				print("SKIPTEST from=%s plays=%d poss_changed=%s phase=%s overlay=%s" % [ph0, game.log.size() - n0, game.poss != p0, _phase, hud.any_overlay()])
+			"slots": hud.open_slots()
+			"lockshot":
+				for i in 120:
+					await get_tree().create_timer(0.25).timeout
+					if _phase == "pregame":
+						hud.close_overlay(false)
+						new_game(true)
+					if _phase == "picking" and hud.any_overlay():
+						break
+				hud.open_roster(0)
+			"locktest":
+				# the roster mid-game is read-only; at the quarter break it opens up
+				for i in 120:
+					await get_tree().create_timer(0.25).timeout
+					if _phase == "pregame":
+						hud.close_overlay(false)
+						new_game(true)
+					if _phase == "picking" and hud.any_overlay():
+						break
+				var count := func() -> Array:
+					await get_tree().process_frame
+					await get_tree().process_frame
+					var on := 0
+					var off := 0
+					var stack: Array = [hud]
+					while not stack.is_empty():
+						var nd: Node = stack.pop_back()
+						if nd is BaseButton and (nd as Control).is_visible_in_tree():
+							if (nd as BaseButton).disabled: off += 1
+							else:
+								on += 1
+								if OS.get_environment("LOCKDBG") != "" and nd is Button and (nd as Button).text != "":
+									print("  on: ", (nd as Button).text.replace("\n", " "))
+						stack.append_array(nd.get_children())
+					return [on, off]
+				hud.open_roster(0)
+				var mid: Array = await count.call()
+				var rid := String(Career.team(0)["starters"]["QB"]["id"])
+				hud.open_robot(rid)
+				var rmid: Array = await count.call()
+				_phase = "qbreak"
+				hud.open_roster(0)
+				var brk: Array = await count.call()
+				print("LOCKTEST locked=%s roster mid on/off=%s robot mid=%s qbreak=%s" % [hud.roster_locked(), mid, rmid, brk])
 			"simpause":
 				# Sim to end, paused part way: it holds, and says so
 				sim_to_end()

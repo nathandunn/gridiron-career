@@ -11,6 +11,7 @@ static func ensure() -> void:
 	if not _registered:
 		_registered = true
 		RuleLibrary.EDITS = "user://gridiron_career_edits.json"
+		RuleLibrary.on_save = func(): Slots.store_active(); CloudSave.queue()
 		RuleLibrary.register("coach", "res://coaches", ".coach", Coach.parse, _check_coach)
 		# defensive schemes: a coach file with only a defense: block (and defensive lineup)
 		RuleLibrary.register("defense", "res://defenses", ".defense", Coach.parse, _check_coach)

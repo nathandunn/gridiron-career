@@ -754,7 +754,7 @@ func _build_controls() -> void:
 		_toggle_more()), "More")
 	_build_more()
 	_mark_aud()
-	mark_speed(1.0)
+	mark_speed(main.speed)
 
 
 func _mark_aud() -> void:
@@ -1096,6 +1096,43 @@ func _pregame_footer(box: Control, week := true) -> void:
 
 
 ## Your starters (and kickers) with a part lost or worn below half.
+## Once a game has kicked off, the roster is fixed until the quarter break (or the next game):
+## robots, parts, buys, the lineup, schemes and brains can be looked at but not changed. A
+## robot that breaks still gets the injury panel - fix him or send in a sub for him alone.
+func roster_locked() -> bool:
+	return main != null and Career.loaded and Career.data.has("in_game") and main._phase != "qbreak" \
+			and main.game != null and not main.game.over
+
+
+## A page in the game, read-only: everything that would change something is greyed out, and a
+## line at the top says when it opens. Buttons marked nav (tabs, other robots, back) still work.
+func _lock_page(box: Control) -> void:
+	if not roster_locked() or box == null or not is_instance_valid(box) or not box.is_inside_tree():
+		return
+	var why := _label("Game on: look, but no changes until the quarter break.", fs - 1, WARN)
+	box.add_child(why)
+	box.move_child(why, 0)
+	var stack: Array = [box]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is BaseButton and not n.has_meta("nav"):
+			(n as BaseButton).disabled = true
+		elif n is LineEdit:
+			(n as LineEdit).editable = false
+		elif n is TextEdit:
+			(n as TextEdit).editable = false
+		elif n is SpinBox:
+			(n as SpinBox).editable = false
+		elif n is Slider:
+			(n as Slider).editable = false
+		stack.append_array(n.get_children())
+
+
+func _nav(b: Button) -> Button:
+	b.set_meta("nav", true)
+	return b
+
+
 ## A "Roster" button up by Close: one tap from any robot's page back to his team.
 func _roster_btn(t: int, back := Callable()) -> void:
 	if _close_btn == null or not is_instance_valid(_close_btn):
@@ -1354,6 +1391,7 @@ func open_teams(pregame := false) -> void:
 	if Career.loaded and Career.sim_mode():
 		_teams_side = 0
 	var box := _open(title + _purse())
+	_lock_page.call_deferred(box)
 	var lab := Career.loaded and Career.sim_mode()
 	box.add_child(_label("Coach calls the plays, brains play the positions. Set them, then Simulate." if lab else "Coach calls the plays, brains play the positions. Set both sides, then Kick off.", fs - 1, Color(0.8, 0.82, 0.85)))
 	if pregame and lab:
@@ -1370,7 +1408,7 @@ func open_teams(pregame := false) -> void:
 	var sides := HBoxContainer.new()
 	box.add_child(sides)
 	for t in (1 if lab else 2):
-		var b := _button("%s side%s" % [Career.team(t)["name"] if Career.loaded else Team.NAMES[t], " (you)" if t == 0 else ""], func(): _teams_side = t; open_teams(pregame), true)
+		var b := _nav(_button("%s side%s" % [Career.team(t)["name"] if Career.loaded else Team.NAMES[t], " (you)" if t == 0 else ""], func(): _teams_side = t; open_teams(pregame), true))
 		b.button_pressed = _teams_side == t
 		b.add_theme_color_override("font_color", FieldView.COLORS[t].lightened(0.4))
 		sides.add_child(b)
@@ -1386,7 +1424,7 @@ func open_teams(pregame := false) -> void:
 	cf.add_theme_constant_override("v_separation", 6)
 	box.add_child(cf)
 	for mode in Game.CALLING:
-		var b := _button(Game.CALLING_LABEL[mode], func(): main.calling[t] = mode; main.library_changed(); open_teams(pregame), true)
+		var b := _nav(_button(Game.CALLING_LABEL[mode], func(): main.calling[t] = mode; main.library_changed(); open_teams(pregame), true))
 		b.button_pressed = main.calling[t] == mode
 		cf.add_child(b)
 	var why := {"pick": "You call every play from a hand of 8. The coach's pick is marked.",
@@ -1409,7 +1447,7 @@ func open_teams(pregame := false) -> void:
 		var rrow := HFlowContainer.new()
 		rrow.add_theme_constant_override("h_separation", 6)
 		box.add_child(rrow)
-		rrow.add_child(_button("Roster, swaps and upgrades", func(): open_roster(t); _back = func(): open_teams(pregame)))
+		rrow.add_child(_nav(_button("Roster, swaps and upgrades", func(): open_roster(t); _back = func(): open_teams(pregame))))
 		_spend_row(box, t, func(): open_teams(pregame))
 	_brains_grid(box, t, c)
 	_section(box, "Game length")
@@ -1504,10 +1542,11 @@ func _brains_grid(box: Control, t: int, c: Coach) -> void:
 ## next snap; Back returns to where you were.
 func open_brains(t: int, back: Callable) -> void:
 	var box := _open("Coach and brains · " + (Career.team(t)["name"] if Career.loaded else Team.NAMES[t]))
+	_lock_page.call_deferred(box)
 	box.add_child(_label("Changes take from the next snap.", fs - 2, DIM))
 	var c := _scheme_sections(box, t, func(): open_brains(t, back))
 	_brains_grid(box, t, c)
-	var done := _primary(_button("Back to the game", func(): back.call()), fs + 2)
+	var done := _nav(_primary(_button("Back to the game", func(): back.call()), fs + 2))
 	box.add_child(done)
 	_back = back
 
@@ -1528,6 +1567,7 @@ func open_editor(kind := "", name := "") -> void:
 	if name != "":
 		_ed_name = name
 	var box := _open("Edit the AI")
+	_lock_page.call_deferred(box)
 	box.add_child(_label("Rules run top to bottom; the first that holds decides. Tap a word to insert it.", fs - 1, Color(0.8, 0.82, 0.85)))
 	var kinds := HFlowContainer.new()
 	kinds.add_theme_constant_override("h_separation", 6)
@@ -3934,6 +3974,11 @@ func open_menu() -> void:
 	if Career.data.has("exhibition"):
 		var last := _button("Back to the last exhibition", func(): main.choose_mode("exhibition"))
 		col.add_child(last)
+	var slots_b := _button("SAVE SLOTS  ·  slot %d of %d" % [Slots.active + 1, Slots.N], func(): open_slots())
+	slots_b.custom_minimum_size.y = 46
+	slots_b.add_theme_font_override("font", DISP)
+	slots_b.add_theme_font_size_override("font_size", fs + 1)
+	col.add_child(slots_b)
 	var foot := HBoxContainer.new()
 	col.add_child(foot)
 	var cs := CloudSave.me
@@ -3979,6 +4024,51 @@ static func _commas(n: int) -> String:
 		out = "," + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
 	return ("-" if n < 0 else "") + s + out
+
+
+## The save slots: each a whole career with its own AI edits. Tap one to play it.
+var _clear_armed := -1
+
+
+func open_slots() -> void:
+	Slots.ensure()
+	var box := _open("Save slots")
+	box.add_child(_label("Each slot is a whole set: your club, the season, the purse, every robot, and the brains and plays you've written. It saves itself after every change, and the cloud keeps all the slots.", fs - 2, DIM))
+	if Career.data.has("in_game"):
+		box.add_child(_label("A game is under way: changing slot drops it, and it starts again from kickoff when you come back.", fs - 2, WARN))
+	for i in Slots.N:
+		var k := i
+		var cd := _card(box)
+		var head := HBoxContainer.new()
+		cd.add_child(head)
+		var nm := _disp("SLOT %d" % (k + 1), fs + 2, MAGENTA if k == Slots.active else Color.WHITE)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(nm)
+		if k == Slots.active:
+			var pl := _label("PLAYING", fs - 2, GOOD)
+			pl.autowrap_mode = TextServer.AUTOWRAP_OFF
+			head.add_child(pl)
+		cd.add_child(_label(Slots.summary(k), fs - 1, Color(0.85, 0.88, 0.92)))
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 6)
+		cd.add_child(row)
+		if k != Slots.active:
+			var empty := Slots.bundle(k).is_empty()
+			var go := _primary(_button("Start a new career here" if empty else "Play this slot", func():
+				close_overlay(false)
+				Slots.switch_to(k, main)), fs)
+			row.add_child(go)
+			if not empty:
+				var cl := _button("Sure? Tap again to empty it" if _clear_armed == k else "Empty this slot", func():
+					if _clear_armed == k:
+						_clear_armed = -1
+						Slots.clear(k)
+					else:
+						_clear_armed = k
+					open_slots())
+				if _clear_armed == k:
+					cl.add_theme_color_override("font_color", BAD)
+				row.add_child(cl)
 
 
 ## Cloud save, downloads and starting the season over: what used to crowd the menu.
@@ -4124,6 +4214,7 @@ func open_roster(t := -1) -> void:
 	var tm := Career.team(_roster_team)
 	var keep_back := _back        # refreshing the roster (a purchase, a tab) keeps where Close goes
 	var box := _open("%s · %s" % [tm["name"], Career.ratings_text(tm)])
+	_lock_page.call_deferred(box)
 	_pregame_footer(box)
 	_back = keep_back
 	var mine := _roster_team == 0
@@ -4179,7 +4270,7 @@ func open_roster(t := -1) -> void:
 	seg.add_theme_constant_override("separation", 4)
 	box.add_child(seg)
 	for tab in ["Offense", "Defense", "Kickers", "Bench"]:
-		var tb := _button(tab, func(): _roster_tab = tab; open_roster(), true)
+		var tb := _nav(_button(tab, func(): _roster_tab = tab; open_roster(), true))
 		tb.button_pressed = tab == _roster_tab
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.add_theme_font_size_override("font_size", fs - 1)
@@ -4225,12 +4316,12 @@ func open_roster(t := -1) -> void:
 	tabs.add_theme_constant_override("v_separation", 6)
 	box.add_child(tabs)
 	for i2 in 2:
-		var b := _button(String(Career.team(i2)["name"]) + (" (you)" if i2 == 0 else ""), func(): _draft_armed = false; open_roster(i2), true)
+		var b := _nav(_button(String(Career.team(i2)["name"]) + (" (you)" if i2 == 0 else ""), func(): _draft_armed = false; open_roster(i2), true))
 		b.button_pressed = i2 == _roster_team
 		tabs.add_child(b)
 	for c in Career.other_clubs():
 		var cc: Dictionary = c
-		tabs.add_child(_button(String(cc["name"]), func(): open_club(cc)))
+		tabs.add_child(_nav(_button(String(cc["name"]), func(): open_club(cc))))
 	_section(box, "Options")
 	var opts := HFlowContainer.new()
 	opts.add_theme_constant_override("h_separation", 6)
@@ -4386,6 +4477,7 @@ func _robot_row(r: Dictionary, slot: String, from_roster := false) -> Button:
 		nt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		right.add_child(nt)
 	var id := String(r["id"])
+	b.set_meta("nav", true)       # looking at a robot is never locked
 	if from_roster:
 		# Close on his page comes back to the roster (and Close there goes where it went before)
 		b.pressed.connect(func():
@@ -4407,6 +4499,7 @@ func open_robot(id: String) -> void:
 	var slot: String = f["slot"]
 	var keep_back := _back        # buying a part reopens the page: keep where Close goes
 	var box := _open("%s%s" % [Career.team(t)["name"], _purse()])
+	_lock_page.call_deferred(box)
 	_pregame_footer(box)
 	_back = keep_back
 	_roster_btn(t)
@@ -4571,11 +4664,11 @@ func open_robot(id: String) -> void:
 		_sell_section(box, r, id)
 	var back := HFlowContainer.new()
 	box.add_child(back)
-	back.add_child(_button("« Back to Roster", func():
+	back.add_child(_nav(_button("« Back to Roster", func():
 		if _back.is_valid():
 			close_overlay()
 		else:
-			open_roster(t)))
+			open_roster(t))))
 
 
 
@@ -4931,6 +5024,7 @@ func _open_plan(t: int, purse: bool, focus: String, refresh: Callable, seed := 0
 	var plan := Career.coach_plan(t, purse, 400, focus, seed)
 	var what := "the credit" if not purse else String(Career.FOCUS[focus]["label"])
 	var box := _open("Coach's plan: %s%s" % [what, _purse()])
+	_lock_page.call_deferred(box)
 	if t == 0:
 		_pregame_footer(box)
 	_roster_btn(t)

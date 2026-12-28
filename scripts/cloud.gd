@@ -135,7 +135,13 @@ func _push() -> void:
 	if not FileAccess.file_exists(Career.PATH):
 		return
 	ensure_code()
-	var body := FileAccess.get_file_as_string(Career.PATH)
+	# the career in play at the top (the server and Arena read it as before), every slot with it
+	var top: Variant = Career.data if Career.loaded and not Career.data.is_empty() else JSON.parse_string(FileAccess.get_file_as_string(Career.PATH))
+	if not (top is Dictionary):
+		return
+	var send: Dictionary = (top as Dictionary).duplicate()
+	send["_slots"] = {"active": Slots.active, "bundles": Slots.all_bundles()}
+	var body := JSON.stringify(send)
 	_busy = true
 	status = "saving"
 	_http.request_completed.connect(_pushed, CONNECT_ONE_SHOT)
@@ -198,13 +204,17 @@ func _loaded(result: int, rc: int, _h: PackedStringArray, b: PackedByteArray, cc
 		if done.is_valid():
 			done.call(false, "That save couldn't be read.")
 		return
-	var f := FileAccess.open(Career.PATH, FileAccess.WRITE)
-	if f == null:
-		if done.is_valid():
-			done.call(false, "Couldn't write the save on this device.")
-		return
-	f.store_string(txt)
-	f.close()
+	if (parsed as Dictionary).has("_slots") and parsed["_slots"] is Dictionary:
+		# every slot came with it: write them all, the one in play goes in play
+		Slots.take_bundles(parsed["_slots"])
+	else:
+		var f := FileAccess.open(Career.PATH, FileAccess.WRITE)
+		if f == null:
+			if done.is_valid():
+				done.call(false, "Couldn't write the save on this device.")
+			return
+		f.store_string(txt)
+		f.close()
 	code = cc
 	last_sync = int(Time.get_unix_time_from_system())
 	status = "loaded"
@@ -212,10 +222,7 @@ func _loaded(result: int, rc: int, _h: PackedStringArray, b: PackedByteArray, cc
 	if done.is_valid():
 		done.call(true, "Loaded.")
 	# start over on the loaded career
-	Career.loaded = false
-	Career.data = {}
-	if get_tree().current_scene != null:
-		get_tree().reload_current_scene()
+	Slots.restart(self)
 
 
 ## "Saved to the cloud 3 min ago" and the like, for the menu.

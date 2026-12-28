@@ -156,6 +156,7 @@ static func ensure() -> void:
 	if loaded:
 		return
 	loaded = true
+	Slots.ensure()
 	if FileAccess.file_exists(PATH):
 		var parsed: Variant = _read(PATH)
 		if not (parsed is Dictionary and (parsed as Dictionary).has("teams")):
@@ -168,6 +169,7 @@ static func ensure() -> void:
 			parsed = null
 		if parsed is Dictionary and (parsed as Dictionary).has("teams"):
 			data = parsed
+			data.erase("_slots")
 			data["schema"] = SCHEMA
 			# there is one purse: any upgrade credit left from before goes into it
 			if data.has("credit"):
@@ -242,6 +244,7 @@ static func save() -> void:
 	if f != null:
 		f.store_string(JSON.stringify(data))
 		f.close()
+		Slots.store_active()  # the whole set (career and AI edits) into the slot in play
 		CloudSave.queue()     # and up to the cloud shortly (see cloud.gd)
 
 
