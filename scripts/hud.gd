@@ -2546,7 +2546,9 @@ func _pay_cards(box: Control, names: Array) -> void:
 			rows.append(["Purse at kickoff", "$" + _commas(int(sl["start"])), Color(0.85, 0.88, 0.92)])
 			rows.append(["Earned, less upkeep", ("+$" if int(sl["total"]) >= 0 else "-$") + _commas(absi(int(sl["total"]))), GOOD if int(sl["total"]) >= 0 else BAD])
 			if int(sl.get("spent", 0)) > 0:
-				rows.append(["Spent (repairs%s)" % (", upgrades" if t == 1 else ""), "-$" + _commas(int(sl["spent"])), BAD])
+				rows.append(["Spent this game (repairs, parts)", "-$" + _commas(int(sl["spent"])), BAD])
+			if int(sl.get("after", 0)) > 0:
+				rows.append(["After the game: ready for next week", "-$" + _commas(int(sl["after"])), BAD])
 		rows.append(["Purse now", "$" + _commas(int(sl.get("purse", Career.money(t)))), MAGENTA if t == 0 else Color.WHITE])
 		for rr in rows:
 			var a := _label(rr[0], fs - 1, Color(0.85, 0.88, 0.92))

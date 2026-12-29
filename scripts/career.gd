@@ -1038,14 +1038,17 @@ static func pay_game(g: Game) -> Array:
 			add_money(t, -money(t))             # upkeep can empty a purse, never put it in debt
 		slips.append({"lines": lines, "total": total, "name": String(team(t)["name"]), "purse": money(t)})
 	save()
-	slips[1]["news"] = club_ready(1)     # the rival repairs, then spends with Best buy
-	slips[1]["purse"] = money(1)
-	# started with, earned, spent (repairs in the game; the rival's shopping after it)
+	# started with, earned, spent - in this game only (repairs and parts from kickoff to the final
+	# whistle); the rival's shopping for next week comes after, on a line of its own
 	var start: Array = g.get_meta("purse_start", [-1, -1])
 	for t in 2:
 		if int(start[t]) >= 0:
 			slips[t]["start"] = int(start[t])
 			slips[t]["spent"] = maxi(int(start[t]) + int(slips[t]["total"]) - int(slips[t]["purse"]), 0)
+	var before := money(1)
+	slips[1]["news"] = club_ready(1)     # the rival repairs, then spends with Best buy
+	slips[1]["after"] = maxi(before - money(1), 0)
+	slips[1]["purse"] = money(1)
 	return slips
 
 
