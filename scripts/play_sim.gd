@@ -1558,12 +1558,25 @@ func _lead(qb: P, r: P, vm := 1.0) -> Array:
 		c = _predict(r, T)
 	# never lead him further than he can actually run before the ball gets there (a route that
 	# cuts, or a receiver still speeding up, would otherwise leave the ball landing on nobody)
-	var can := r.spd() * maxf(T - 0.15, 0.1) * 0.85
+	var can := _avg_speed(r, maxf(T - 0.15, 0.1)) * maxf(T - 0.15, 0.1) * 0.9
 	if r.pos.distance_to(c) > can:
 		c = r.pos + (c - r.pos).normalized() * can
 	# never lead him out of the back of the end zone
 	c.y = minf(c.y, to_goal + 8.5)
 	return [c, T]
+
+
+## How fast he'll go on average over the next `dt` seconds: from the speed he has now, picking up
+## at his acceleration to his top speed (a tight end still getting going off the line, or bumped
+## by a linebacker, is not yet at full speed - leading him as if he were overthrows him).
+func _avg_speed(r: P, dt: float) -> float:
+	var v := minf(r.vel.length(), r.spd())
+	var top := r.spd()
+	var a := maxf(float(r.body.get("accel", 8.0)), 1.0)
+	var t_up := (top - v) / a
+	if dt <= t_up:
+		return v + 0.5 * a * dt
+	return (top * dt - 0.5 * (top - v) * t_up) / maxf(dt, 0.001)
 
 
 ## Where a receiver will be in `dt` seconds, following his route.
@@ -1573,8 +1586,18 @@ func _predict(r: P, dt: float) -> Vector2:
 			return r.pos + r.vel * minf(dt, 0.2)
 		return r.pos + r.vel * dt
 	var pos := r.pos
-	var left := dt * r.spd() * 0.95
+	var left := dt * _avg_speed(r, dt) * 0.95
 	var k := r.wp
+	# a cut costs time: he has to stop his old way and get going the new one (a tight end, slower
+	# to change pace, loses more) - leading him as if he took the corner at full speed throws
+	# the ball to where he isn't
+	if k < r.route.size() and r.vel.length() > 1.0:
+		var leg := (r.route[k] as Vector2 - pos)
+		if leg.length() > 0.3:
+			var cosang := clampf(r.vel.normalized().dot(leg.normalized()), -1.0, 1.0)
+			var v := r.vel.length()
+			var turn_t := v * sqrt(2.0 * (1.0 - cosang)) / maxf(float(r.body.get("accel", 8.0)), 1.0)
+			left = maxf(left - turn_t * v * 0.6, 0.0)
 	while left > 0.0 and k < r.route.size():
 		var w: Vector2 = r.route[k]
 		var d := pos.distance_to(w)
