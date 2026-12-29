@@ -243,7 +243,7 @@ static func apply(robot: Dictionary, body: Dictionary) -> Dictionary:
 	if "ball_skills" in sk:
 		b["hands"] = clampf(float(b["hands"]) + 0.12 * _f(robot, "ball_skills"), 0.05, 0.99)
 	if "elusiveness" in sk:
-		b["agility"] = clampf(float(b["agility"]) + 0.12 * _f(robot, "elusiveness"), 0.05, 1.1)
+		b["agility"] = clampf(float(b["agility"]) + 0.25 * _f(robot, "elusiveness"), 0.05, 1.2)
 	if "routes" in sk:
 		b["agility"] = clampf(float(b["agility"]) + 0.10 * _f(robot, "routes"), 0.05, 1.1)
 	if "coverage" in sk:

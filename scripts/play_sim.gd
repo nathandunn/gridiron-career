@@ -1536,6 +1536,11 @@ func _sep(r: P) -> float:
 	return bd
 
 
+## How long a deep ball hangs (1 = an average arm): a big arm drives it, a weak one floats it.
+func _hang(qb: P) -> float:
+	return clampf(1.0 - float(K.get("arm_hang", 0.5)) * _skill(qb, "arm"), 0.4, 1.6) if qb != null else 1.0
+
+
 func _ball_speed(dist: float) -> float:
 	var qb: P = by_slot.get("o:QB")
 	var arm := float(qb.body.get("arm", QB_ARM)) if qb != null else QB_ARM
@@ -1549,7 +1554,7 @@ func _lead(qb: P, r: P, vm := 1.0) -> Array:
 	var T := 0.3
 	for _i in 3:
 		var dist := qb.pos.distance_to(c)
-		T = 0.18 + dist / (_ball_speed(dist) * vm) + (0.25 if dist > 28.0 and vm <= 1.0 else 0.0)
+		T = 0.18 + dist / (_ball_speed(dist) * vm) + (0.25 * _hang(qb) if dist > 28.0 and vm <= 1.0 else 0.0)
 		c = _predict(r, T)
 	# never lead him further than he can actually run before the ball gets there (a route that
 	# cuts, or a receiver still speeding up, would otherwise leave the ball landing on nobody)
@@ -2852,6 +2857,8 @@ func _cover_man(p: P) -> void:
 		_cover_zone(p)
 		return
 	var lag := clampf((0.38 - 0.28 * float(p.body["agility"])) / float(p.body.get("iq", 1.0)), 0.05, 0.45)
+	# a good cover man stays closer to his man all the way (he reads him sooner)
+	lag = clampf(lag * (1.0 - float(K.get("cover_stick", 0.3)) * _cover_skill(p)), 0.03, 0.55)
 	# just after his man's break: routes against coverage decide who gains the step
 	if t - float(m.mem.get("_break_t", -9.0)) < 0.7:
 		lag = clampf(lag + float(K.get("route_win", 0.24)) * clampf(_skill(m, "routes") - _cover_skill(p), -1.0, 1.5), 0.03, 0.65)
@@ -3003,8 +3010,8 @@ func _ball_react(p: P) -> float:
 		if float(air["t0"]) <= float(p.mem.get("_peek_until", -1.0)) or p.pos.y < p.cover.pos.y - 1.0:
 			return 0.05
 		var iq := clampf((float(p.body.get("iq", 1.0)) - 0.6) / 0.8, 0.0, 1.0)
-		return clampf(float(K.get("trail_react", 0.32)) - 0.2 * iq - float(K.get("cover_react", 0.08)) * _cover_skill(p), 0.05, 0.45)
-	return clampf(float(K.get("air_react", 0.3)) - 0.25 * p.d("vision") - float(K.get("cover_react", 0.08)) * _cover_skill(p), 0.05, 0.55)
+		return clampf(float(K.get("trail_react", 0.32)) - 0.2 * iq - float(K.get("cover_react", 0.15)) * _cover_skill(p), 0.05, 0.45)
+	return clampf(float(K.get("air_react", 0.3)) - 0.25 * p.d("vision") - float(K.get("cover_react", 0.15)) * _cover_skill(p), 0.05, 0.55)
 
 
 func _drive_air(p: P) -> void:
@@ -3403,7 +3410,8 @@ func _resolve_blocks() -> void:
 			e.mem["_bface"] = dirE
 		# shed
 		var sh := 0.12 + (epow - float(b.body["power"])) * 0.6 + float(e.body["agility"]) * 0.12 \
-			+ (eskill - bskill) * float(K.get("skill_shed", 0.35))
+			+ (eskill - bskill) * float(K.get("skill_shed", 0.35)) \
+			- float(K.get("ol_iq_shed", 0.08)) * _skill(b, "iq")
 		if e.intent == "speed_rush":
 			sh += float(e.body["agility"]) * 0.15
 		if e.intent == "shed" or e.group in ["LB", "S", "CB"]:
@@ -3794,7 +3802,8 @@ func _placement(for_defense: bool) -> float:
 	var qb: P = by_slot.get("o:QB", null)
 	if qb == null or qb.robot.is_empty():
 		return 1.0
-	var q := clampf(float(qb.body.get("iq", 1.0)), 0.6, 1.4) - 1.0
+	# placement: his read (IQ) and his touch (accuracy) - the ball where only his man gets it
+	var q := clampf(float(qb.body.get("iq", 1.0)), 0.6, 1.4) - 1.0 + float(K.get("place_acc", 0.3)) * _skill(qb, "accuracy")
 	if for_defense:
 		return clampf(1.0 - float(K.get("place_def", 1.3)) * q, 0.45, 1.6)
 	return clampf(1.0 + float(K.get("place_catch", 0.3)) * q, 0.85, 1.15)
@@ -3960,7 +3969,7 @@ func _contacts() -> void:
 		if e.manner.get("strip", false):
 			p -= 0.15
 		# a slippery back makes men miss
-		p -= float(K.get("elusive_tackle", 0.10)) * _skill(c, "elusiveness")
+		p -= float(K.get("elusive_tackle", 0.18)) * _skill(c, "elusiveness")
 		if t < c.juke_until:
 			p -= 0.26 * float(c.body["agility"]) + 0.10 * _skill(c, "elusiveness")
 		if t < c.stiff_until:

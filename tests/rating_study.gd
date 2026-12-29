@@ -43,7 +43,7 @@ func _situation(i: int) -> Dictionary:
 		"quarter": 1 + r.randi() % 4, "clock": 600, "score_diff": 0}
 
 
-func _run(g: String, k: String, n: int, offs: Array, defs: Array) -> Array:
+func _run(g: String, k: String, n: int, offs: Array, defs: Array, delta := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	var off := Side.side(0, "average", "average", rng)
@@ -54,7 +54,7 @@ func _run(g: String, k: String, n: int, offs: Array, defs: Array) -> Array:
 		for s in tm["roster"]:
 			var r: Dictionary = tm["roster"][s]
 			if String(r["group"]) == g:
-				r["ratings"][k] = int(r["ratings"][k]) + boost
+				r["ratings"][k] = int(r["ratings"][k]) + delta
 	var out: Array = []
 	for i in n:
 		var s := PlaySim.new()
@@ -84,8 +84,6 @@ func _init() -> void:
 	for g in GROUPS:
 		for k in Robot.CORE + (Robot.SKILLS[g] as Array):
 			cells.append([g, k])
-	for pi in 4:
-		cells.append(["placebo", "p%d" % pi])
 	var only := String(env.call("ONLY", ""))
 	if only != "":
 		cells = cells.filter(func(c): return (String(c[0]) + ":" + String(c[1])) in only.split(","))
@@ -97,20 +95,22 @@ func _init() -> void:
 		quit()
 		return
 	var t0 := Time.get_ticks_msec()
-	var base := _run("", "", n, offs, defs)
-	# placebo: the same plain sides, the dice shaken once (a run every boosted run resembles once
-	# a play goes differently) - the luck shared with the plain run, to subtract from each cell
+	# each rating +boost and -boost on the same plays: half the difference is the effect of
+	# +boost, and no plain run's luck comes into it (both sides of the comparison are moved)
 	for cell in mine:
 		var g := String(cell[0])
 		var k := String(cell[1])
-		var b := _run(g, k, n, offs, defs)
-		var sign := 1.0 if g in OFF_G or g == "placebo" else -1.0
-		var rec := {"group": g, "rating": k, "n": n, "boost": boost}
-		for m in base[0]:
+		if g == "placebo":
+			continue
+		var up := _run(g, k, n, offs, defs, boost)
+		var dn := _run(g, k, n, offs, defs, -boost)
+		var sign := 1.0 if g in OFF_G else -1.0
+		var rec := {"group": g, "rating": k, "n": n, "boost": boost, "design": "plus_minus"}
+		for m in up[0]:
 			var sum := 0.0
 			var sum2 := 0.0
 			for i in n:
-				var d := sign * (float(b[i][m]) - float(base[i][m]))
+				var d := sign * (float(up[i][m]) - float(dn[i][m])) * 0.5
 				sum += d
 				sum2 += d * d
 			var mean := sum / n

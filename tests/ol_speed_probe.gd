@@ -2,7 +2,15 @@ extends SceneTree
 ## Why do faster linemen do worse? Same plays, OL speed +15 vs plain: runs vs passes, sacks,
 ## and how far linemen are from their men / downfield.
 const Side := preload("res://tests/_ls_side.gd")
-const Study := preload("res://tests/rating_study.gd")
+
+func _situation(i: int) -> Dictionary:
+	var r := RandomNumberGenerator.new()
+	r.seed = 7919 * i + 13
+	var down := 1 + r.randi() % 3
+	var to_go: float = 10.0 if down == 1 else [2.0, 4.0, 7.0, 10.0, 14.0][r.randi() % 5]
+	return {"yl": r.randf_range(15.0, 85.0), "down": down, "to_go": to_go, "ball_x": r.randf_range(-6.0, 6.0),
+		"quarter": 1 + r.randi() % 4, "clock": 600, "score_diff": 0}
+
 
 func _side_run(boost: int, n: int, offs: Array, defs: Array) -> Array:
 	var rng := RandomNumberGenerator.new()
@@ -21,7 +29,8 @@ func _side_run(boost: int, n: int, offs: Array, defs: Array) -> Array:
 		var pr := RandomNumberGenerator.new()
 		pr.seed = 31 * i + 5
 		var op: Play = Library.play(offs[pr.randi() % offs.size()])
-		s.setup(off, dfn, op, Library.play(defs[pr.randi() % defs.size()]), {"yl": 40.0, "down": 1, "to_go": 10.0, "ball_x": 0.0, "quarter": 1, "clock": 600, "score_diff": 0}, r2)
+		var sit: Dictionary = _situation(i) if OS.get_environment("MIX") != "" else {"yl": 40.0, "down": 1, "to_go": 10.0, "ball_x": 0.0, "quarter": 1, "clock": 600, "score_diff": 0}
+		s.setup(off, dfn, op, Library.play(defs[pr.randi() % defs.size()]), sit, r2)
 		var eng_t := 0.0
 		var ol_y := 0.0
 		var steps := 0
