@@ -1,0 +1,24 @@
+# Game-level rating study v1 (tests/game_rating_study.gd): +15 vs -15 for every robot of the group on one side,
+# whole games (5-minute quarters, wear on), same seeds; half the difference = worth of +15. c7i.16xlarge, 2026-12-29.
+{"cell": "QB:iq", "n": 420, "margin": 2.0048, "margin_se": 0.3707, "win": 0.0696, "win_se": 0.0168}
+{"cell": "WR:speed", "n": 420, "margin": 1.7143, "margin_se": 0.3478, "win": 0.0768, "win_se": 0.0164}
+{"cell": "S:speed", "n": 399, "margin": 1.4862, "margin_se": 0.3827, "win": 0.0432, "win_se": 0.017}
+{"cell": "WR:hands", "n": 420, "margin": 1.2274, "margin_se": 0.2188, "win": 0.0583, "win_se": 0.0102}
+{"cell": "QB:arm", "n": 420, "margin": 1.1107, "margin_se": 0.3522, "win": 0.047, "win_se": 0.0163}
+{"cell": "DL:strength", "n": 420, "margin": 1.0119, "margin_se": 0.3556, "win": 0.031, "win_se": 0.0166}
+{"cell": "QB:accuracy", "n": 420, "margin": 0.9571, "margin_se": 0.3528, "win": 0.0345, "win_se": 0.0162}
+{"cell": "RB:speed", "n": 420, "margin": 0.9048, "margin_se": 0.3789, "win": 0.0476, "win_se": 0.0159}
+{"cell": "LB:speed", "n": 420, "margin": 0.8083, "margin_se": 0.3606, "win": 0.0452, "win_se": 0.0161}
+{"cell": "OL:blocking", "n": 420, "margin": 0.7643, "margin_se": 0.3888, "win": 0.0095, "win_se": 0.017}
+{"cell": "DL:rush", "n": 420, "margin": 0.6595, "margin_se": 0.3648, "win": 0.0244, "win_se": 0.0167}
+{"cell": "OL:speed", "n": 420, "margin": 0.6512, "margin_se": 0.382, "win": 0.019, "win_se": 0.0161}
+{"cell": "OL:strength", "n": 420, "margin": 0.5524, "margin_se": 0.3699, "win": 0.0315, "win_se": 0.0164}
+{"cell": "CB:speed", "n": 420, "margin": 0.5036, "margin_se": 0.3693, "win": 0.0292, "win_se": 0.0167}
+{"cell": "DL:tackling", "n": 420, "margin": 0.35, "margin_se": 0.3619, "win": 0.0155, "win_se": 0.0161}
+{"cell": "S:coverage", "n": 315, "margin": 0.3429, "margin_se": 0.4091, "win": 0.0008, "win_se": 0.0175}
+{"cell": "RB:elusiveness", "n": 420, "margin": 0.2643, "margin_se": 0.3067, "win": -0.003, "win_se": 0.0144}
+{"cell": "LB:tackling", "n": 420, "margin": 0.2095, "margin_se": 0.3633, "win": -0.0065, "win_se": 0.0159}
+{"cell": "TE:hands", "n": 420, "margin": 0.1452, "margin_se": 0.1592, "win": 0.0071, "win_se": 0.0082}
+{"cell": "TE:blocking", "n": 420, "margin": -0.3048, "margin_se": 0.3545, "win": -0.0167, "win_se": 0.0158}
+{"cell": "WR:routes", "n": 420, "margin": -0.5155, "margin_se": 0.2993, "win": -0.022, "win_se": 0.0137}
+{"cell": "CB:coverage", "n": 420, "margin": -0.6619, "margin_se": 0.3547, "win": -0.0179, "win_se": 0.0159}
