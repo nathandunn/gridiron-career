@@ -1311,8 +1311,8 @@ var hurt := {}                 # robot id -> true: took some damage this game
 ## A team's coach deals with any robot missing a part: a better sub, or junk bolted on.
 ## ---- the repair kit --------------------------------------------------------------------------
 ## Mid-quarter a side can put a broken robot right only from its repair kit: KIT_PER_HALF uses a
-## half (overtime gets its own). Everything else - and every swap off the bench - waits for the
-## quarter break, unless a robot can't stand at all.
+## half (overtime gets its own); or send a sub in for him from the bench. Everything else waits
+## for the quarter break.
 const KIT_PER_HALF := 2
 var kit := [KIT_PER_HALF, KIT_PER_HALF]
 var _kit_half := 1
@@ -1339,8 +1339,8 @@ func kit_use(t: int) -> bool:
 
 
 ## A coach sees to his broken robots. The first look after a quarter ends is the quarter break:
-## he fixes and swaps as he likes. Mid-quarter he spends a kit use on each fix, swaps only a
-## robot who can't stand, and the rest play on until the break.
+## he fixes and swaps as he likes. Mid-quarter he spends a kit use on each fix, can swap a broken
+## robot for one off the bench, and the rest play on until the break.
 func coach_fixes(t: int) -> Array:
 	var tm: Dictionary = teams[t]
 	var out: Array = []
@@ -1351,14 +1351,17 @@ func coach_fixes(t: int) -> Array:
 	for s in Play.OFFENSE_SLOTS + Play.DEFENSE_SLOTS:
 		var r: Dictionary = tm["roster"][s]
 		var lost := Robot.lost_parts(r)
+		var repair_ok := true
 		if not at_break:
 			if lost.is_empty():
 				continue
 			if Robot.can_play(r):
-				if kit_left(t) <= 0:
-					continue
-				kit_use(t)
-		var line := Career.coach_fix(tm["roster"], tm.get("bench", []), s, at_break)
+				# a fix takes a kit use; with the kit spent he can still come off for a sub
+				if kit_left(t) > 0:
+					kit_use(t)
+				else:
+					repair_ok = false
+		var line := Career.coach_fix(tm["roster"], tm.get("bench", []), s, at_break, repair_ok)
 		if line != "":
 			out.append(line)
 			_say(line)

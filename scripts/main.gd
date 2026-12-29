@@ -1263,11 +1263,8 @@ func _broken_mine() -> Array:
 func injury_choice(slot: String, what: String) -> void:
 	var tm: Dictionary = game.teams[0]
 	var r := my_bot(slot)
-	# mid-quarter: a repair takes a use of the repair kit; a sub only for a robot who can't stand
+	# mid-quarter: a repair takes a use of the repair kit (a sub off the bench is always allowed)
 	if what in ["junk", "stock", "restore", "buy"] and not game.kit_use(0):
-		hud.open_injuries(_broken_mine())
-		return
-	if what.begins_with("sub:") and Robot.can_play(r):
 		hud.open_injuries(_broken_mine())
 		return
 	if what.begins_with("sub:") and slot in ["K", "P"]:

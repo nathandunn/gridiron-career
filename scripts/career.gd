@@ -683,16 +683,21 @@ static func swap_special(special: Dictionary, bench: Array, slot: String, who: S
 
 ## What a coach does about a broken robot at `slot`: put in a better sub if there is one,
 ## else bolt junk on whatever is missing. Returns a line for the log, or "".
-static func coach_fix(starters: Dictionary, bench: Array, slot: String, allow_sub := true) -> String:
+## allow_sub: the QB's arms may be shuffled (only at a break). repair_ok false: mid-quarter with the
+## repair kit spent - a broken robot can still come off for a better one from the bench, but nothing
+## is fixed until the break.
+static func coach_fix(starters: Dictionary, bench: Array, slot: String, allow_sub := true, repair_ok := true) -> String:
 	var r: Dictionary = starters[slot]
 	var qb_line := qb_arms(starters) if slot == "QB" and allow_sub else ""
 	var lost := Robot.lost_parts(r)
 	if lost.is_empty():
 		return qb_line
-	# mid-quarter nobody comes off the bench unless the broken robot can't stand
-	if not allow_sub and Robot.can_play(r):
-		bench = []
 	var sub := best_sub(bench, slot)
+	if not repair_ok and Robot.can_play(r):
+		if not sub.is_empty() and Robot.effective_overall(sub) > Robot.effective_overall(r):
+			swap_in(starters, bench, slot, String(sub["id"]))
+			return "%s comes in for %s at %s." % [sub["name"], r["name"], slot]
+		return ""
 	var patched := Robot.effective_overall(r)
 	for k in lost:
 		patched += 4.0 + {"head": 30.0, "core": 60.0, "larm": 14.0, "rarm": 14.0, "lleg": 25.0, "rleg": 25.0}[k] - 8.0

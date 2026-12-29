@@ -4815,7 +4815,7 @@ func _open_trade(r: Dictionary, id: String, c: Dictionary) -> void:
 func open_injuries(slots: Array) -> void:
 	var box := _open("Something broke" + _purse())
 	var kit_n: int = main.game.kit_left(0)
-	box.add_child(_label("Repair kit: %d of %d left this half. Each fix uses one; anything else is fixed at the quarter break. Nobody comes off the bench unless a robot can't stand." % [kit_n, Game.KIT_PER_HALF], fs - 2, WARN if kit_n == 0 else DIM))
+	box.add_child(_label("Repair kit: %d of %d left this half. Each fix uses one; or send a sub in off the bench; or play on and fix him at the quarter break." % [kit_n, Game.KIT_PER_HALF], fs - 2, WARN if kit_n == 0 else DIM))
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 8)
 	box.add_child(top)
@@ -4916,7 +4916,7 @@ func open_injuries(slots: Array) -> void:
 		if Robot.can_play(r):
 			choice.call(cd, "Play on: fix him at the quarter break", o_now, func(): main.injury_choice(s, "play_on"), true, kit_n == 0)
 		else:
-			cd.add_child(_label("He can't play like this: %s." % ("use the kit or send someone in" if kit_n > 0 else "send someone in"), fs - 2, WARN))
+			cd.add_child(_label("He can't play like this: %s." % ("use the kit or send someone in" if kit_n > 0 else "send someone in off the bench"), fs - 2, WARN))
 		if Career.money(0) < junk_cost and not Robot.can_play(r):
 			var any_sub := false
 			for bb in Career.team(0)["bench"]:
@@ -4924,9 +4924,8 @@ func open_injuries(slots: Array) -> void:
 					any_sub = true
 			if not any_sub:
 				choice.call(cd, "Emergency junk (purse empty, nobody on the bench)", -1, func(): main.injury_choice(s, "emergency"))
-		# a robot who can't stand: anyone healthy off the bench, from any position - his own kind first
-		if not Robot.can_play(r):
-			_bench_subs(cd, tm, s, choice)
+		# or anyone healthy off the bench, from any position - his own kind first
+		_bench_subs(cd, tm, s, choice)
 	if Career.loaded and not Career.exhibition():
 		# a broken returner (or any change of mind): who fields kicks and punts from here on
 		var rc := _card(box, "Returners")
