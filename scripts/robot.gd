@@ -145,17 +145,18 @@ static func rating(robot: Dictionary, k: String) -> float:
 ## checked with tests/rating_value_study.gd (linemen: blocking and strength; backs and receivers:
 ## speed; tight ends: blocking; linebackers: coverage). Toughness keeps parts on.
 const VALUE_W := {
-	# from tests/rating_study.gd v2 (data/rating_study_v2.txt): measured value per play for +15,
-	# with modest guesses where the study was noise; QB accuracy and arm still guesses
-	"QB": {"iq": 2.5, "accuracy": 2.0, "arm": 1.0, "speed": 0.6, "toughness": 0.6, "strength": 0.3},
-	"RB": {"speed": 3.0, "elusiveness": 1.0, "strength": 0.8, "hands": 0.8, "toughness": 0.6, "iq": 0.4},
-	"WR": {"hands": 2.5, "speed": 2.5, "routes": 1.8, "toughness": 0.6, "strength": 0.5, "iq": 0.3},
-	"TE": {"blocking": 2.5, "hands": 1.0, "strength": 0.8, "speed": 0.6, "toughness": 0.6, "iq": 0.3},
-	"OL": {"blocking": 3.0, "strength": 2.0, "toughness": 0.8, "iq": 0.6, "speed": 0.2},
-	"DL": {"rush": 3.0, "tackling": 1.5, "strength": 1.5, "speed": 1.0, "toughness": 0.6, "iq": 0.3},
-	"LB": {"tackling": 2.5, "speed": 1.5, "strength": 1.5, "coverage": 1.0, "iq": 0.6, "toughness": 0.6},
-	"CB": {"speed": 2.0, "coverage": 1.5, "ball_skills": 1.2, "iq": 0.6, "toughness": 0.6, "strength": 0.4},
-	"S": {"speed": 2.5, "coverage": 1.8, "iq": 1.2, "strength": 1.0, "tackling": 0.8, "toughness": 0.6},
+	# from tests/rating_study.gd v3 (data/rating_study_v3.txt: +15 against -15 on the same
+	# 4,000 plays): weights in proportion to the measured value per play; toughness kept at 0.6
+	# (it keeps parts on, and the study had wear off)
+	"QB": {"iq": 3.0, "accuracy": 1.8, "arm": 1.2, "toughness": 0.6, "speed": 0.3, "strength": 0.3},
+	"RB": {"speed": 3.0, "elusiveness": 1.0, "iq": 0.9, "strength": 0.4, "hands": 0.3, "toughness": 0.6},
+	"WR": {"speed": 2.5, "hands": 2.5, "strength": 1.0, "routes": 0.7, "iq": 0.6, "toughness": 0.6},
+	"TE": {"hands": 2.0, "blocking": 2.0, "strength": 1.0, "speed": 1.0, "toughness": 0.6, "iq": 0.5},
+	"OL": {"blocking": 3.0, "strength": 1.6, "iq": 0.6, "toughness": 0.6, "speed": 0.2},
+	"DL": {"tackling": 3.0, "rush": 2.7, "speed": 1.3, "strength": 1.0, "toughness": 0.6, "iq": 0.2},
+	"LB": {"tackling": 3.0, "speed": 2.5, "strength": 2.0, "coverage": 0.8, "toughness": 0.6, "iq": 0.3},
+	"CB": {"speed": 3.0, "ball_skills": 0.7, "coverage": 0.5, "strength": 0.5, "toughness": 0.6, "iq": 0.3},
+	"S": {"speed": 3.0, "coverage": 0.9, "tackling": 0.7, "strength": 0.6, "iq": 0.6, "toughness": 0.6},
 	"K": {"leg": 3.0, "accuracy": 3.0, "toughness": 0.2, "speed": 0.1, "strength": 0.1, "iq": 0.1},
 	"P": {"leg": 3.0, "accuracy": 3.0, "toughness": 0.2, "speed": 0.1, "strength": 0.1, "iq": 0.1},
 }
