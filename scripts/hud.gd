@@ -4619,15 +4619,21 @@ func open_robot(id: String) -> void:
 	for rk in Robot.LABEL:
 		if Robot.RATING_HELP.has(rk):
 			rh.append("%s: %s" % [Robot.LABEL[rk], Robot.RATING_HELP[rk]])
-	_help_head(box, "Ratings", "\n".join(rh) + "\nGreen 65+, amber 45+, red below. A +number is what upgrades add.", CYAN)
-	for k in Robot.keys(r):
+	_help_head(box, "Ratings", "\n".join(rh) + "\nGreen 65+, amber 45+, red below. A +number is what upgrades add. The dots: how much each counts toward his overall at his position (most first).", CYAN)
+	var wts: Dictionary = Robot.VALUE_W.get(String(r["group"]), {})
+	var rks: Array = Robot.keys(r)
+	rks.sort_custom(func(a, b): return float(wts.get(a, 1.0)) > float(wts.get(b, 1.0)))
+	for k in rks:
 		var v := int(Robot.eff(r, k))
 		var plus := int(Robot.bonus(r, k))
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 8)
 		box.add_child(line)
-		var name_l := _label(String(Robot.LABEL[k]), fs - 2, DIM)
-		name_l.custom_minimum_size.x = 84 if get_viewport().get_visible_rect().size.x < 520.0 else 110
+		var wk := float(wts.get(k, 1.0))
+		var dots := "●●●" if wk >= 2.5 else ("●●" if wk >= 1.5 else ("●" if wk >= 0.9 else "·"))
+		var name_l := _label("%s %s" % [String(Robot.LABEL[k]), dots], fs - 2, Color(0.9, 0.92, 0.95) if wk >= 1.5 else DIM)
+		name_l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		name_l.custom_minimum_size.x = 110 if get_viewport().get_visible_rect().size.x < 520.0 else 140
 		name_l.tooltip_text = String(Robot.RATING_HELP[k])
 		name_l.mouse_filter = Control.MOUSE_FILTER_PASS
 		line.add_child(name_l)

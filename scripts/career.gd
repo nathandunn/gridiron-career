@@ -1282,7 +1282,7 @@ static func coach_plan(t: int, purse: bool, reserve := 400, focus := "", seed :=
 ## His worth for buying, unrounded (so a small gain still shows): the ratings weighted by what
 ## matters at his position (Robot.VALUE_W), less what junk and missing parts take off.
 static func _ovr_f(r: Dictionary) -> float:
-	return Robot.value(r) + Robot.effective_overall(r) - float(Robot.overall(r))
+	return Robot.value(r) + Robot.effective_overall(r) - float(Robot.overall(r))   # overall is value, rounded
 
 
 ## "Efficient buy": the most team overall per dollar. Again and again it takes the step - one

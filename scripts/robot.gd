@@ -173,15 +173,11 @@ static func value(robot: Dictionary) -> float:
 	return s / maxf(tw, 0.001)
 
 
-## One number for the robot: the mean of his ratings.
+## One number for the robot: his ratings, each against his position's average (so an average
+## robot is a 60 anywhere) and weighted by how much it matters there (VALUE_W) - a guard's
+## strength and blocking count, his speed hardly.
 static func overall(robot: Dictionary) -> int:
-	# each rating against his position's average, so an average robot is a 60 anywhere
-	var ks := keys(robot)
-	var g := String(robot.get("group", ""))
-	var s := 0.0
-	for k in ks:
-		s += eff(robot, k) - mean_for(g, k) + BASE
-	return int(roundf(s / ks.size()))
+	return int(roundf(value(robot)))
 
 
 static func _f(robot: Dictionary, k: String) -> float:
@@ -387,12 +383,17 @@ static func overall_at(robot: Dictionary, group: String) -> int:
 		return overall_if(robot, "now")
 	var ks: Array = CORE + (SKILLS.get(group, []) as Array)
 	var own := keys(robot)
+	var w: Dictionary = VALUE_W.get(group, {})
 	var s := 0.0
+	var tw := 0.0
 	for k in ks:
 		# his own qualities measured against what that position needs (a corner is quick but
-		# nowhere near strong enough for the line); a skill he was never built for counts as 35
-		s += (eff(robot, k) - mean_for(group, k) + BASE) if own.has(k) else 35.0 + bonus(robot, k)
-	var o := s / ks.size()
+		# nowhere near strong enough for the line), weighted as that position weighs them; a
+		# skill he was never built for counts as 35
+		var wk := float(w.get(k, 1.0))
+		s += wk * ((eff(robot, k) - mean_for(group, k) + BASE) if own.has(k) else 35.0 + bonus(robot, k))
+		tw += wk
+	var o := s / maxf(tw, 0.001)
 	return int(roundf(o - (float(overall(robot)) - effective_overall(robot))))
 
 
