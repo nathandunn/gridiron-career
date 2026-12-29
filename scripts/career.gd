@@ -1279,15 +1279,10 @@ static func coach_plan(t: int, purse: bool, reserve := 400, focus := "", seed :=
 
 
 
-## His overall, unrounded (so a small gain still shows).
+## His worth for buying, unrounded (so a small gain still shows): the ratings weighted by what
+## matters at his position (Robot.VALUE_W), less what junk and missing parts take off.
 static func _ovr_f(r: Dictionary) -> float:
-	var ks := Robot.keys(r)
-	var g := String(r.get("group", ""))
-	var s := 0.0
-	for k in ks:
-		s += Robot.eff(r, k) - Robot.mean_for(g, k) + Robot.BASE
-	# what junk and missing parts take off, as the shown overall counts it
-	return s / maxf(ks.size(), 1) + Robot.effective_overall(r) - float(Robot.overall(r))
+	return Robot.value(r) + Robot.effective_overall(r) - float(Robot.overall(r))
 
 
 ## "Efficient buy": the most team overall per dollar. Again and again it takes the step - one
@@ -1768,6 +1763,23 @@ static func _give_defenses() -> void:
 ## Your own schemes, kept with the career: [offense coach, defensive scheme].
 static func my_schemes() -> Array:
 	return [String(data.get("coach0", "Balanced")), String(data.get("defense0", ""))]
+
+
+## Your brain for each position group ({group: brain}; a group left out takes the coach's pick).
+## A brain that has since been deleted or renamed is dropped.
+static func my_brains() -> Dictionary:
+	var out := {}
+	var b: Variant = data.get("brains0", {})
+	if b is Dictionary:
+		for g in b:
+			if String(b[g]) in Library.brains_for(String(g)):
+				out[String(g)] = String(b[g])
+	return out
+
+
+static func set_my_brains(picks0: Dictionary) -> void:
+	data["brains0"] = picks0.duplicate()
+	save()
 
 
 static func set_my_schemes(coach_name: String, defense_name: String) -> void:

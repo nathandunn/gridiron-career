@@ -850,6 +850,7 @@ func new_game(start := true) -> void:
 		var mine := Career.my_schemes()
 		coaches[0] = mine[0]
 		defenses[0] = mine[1]
+		picks[0] = Career.my_brains()
 		if start:
 			Career.note_kickoff()
 	game = Game.new()
@@ -876,6 +877,9 @@ func new_game(start := true) -> void:
 
 
 func library_changed() -> void:
+	# your brain picks are kept with the career (and so in its save slot and the cloud)
+	if Career.loaded and picks[0] != Career.my_brains():
+		Career.set_my_brains(picks[0])
 	# new edits take effect from the next snap: rebuild the teams' brains
 	if game == null:
 		return

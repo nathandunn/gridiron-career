@@ -139,6 +139,40 @@ static func rating(robot: Dictionary, k: String) -> float:
 	return float((robot["ratings"] as Dictionary).get(k, BASE))
 
 
+## What each rating is worth to a robot at his position, for choosing upgrades: a guard wants
+## strength and blocking, not speed; a defensive end strength, rush and tackling before IQ. From
+## how hard the engine leans on each rating (apply() below) and football sense; the clear cases
+## checked with tests/rating_value_study.gd (linemen: blocking and strength; backs and receivers:
+## speed; tight ends: blocking; linebackers: coverage). Toughness keeps parts on.
+const VALUE_W := {
+	"QB": {"accuracy": 3.0, "arm": 2.0, "iq": 2.0, "speed": 0.6, "strength": 0.3, "toughness": 0.6},
+	"RB": {"speed": 3.0, "elusiveness": 2.0, "strength": 1.5, "hands": 1.0, "iq": 0.8, "toughness": 1.0},
+	"WR": {"speed": 3.0, "hands": 2.5, "routes": 2.0, "iq": 0.8, "strength": 0.5, "toughness": 0.6},
+	"TE": {"blocking": 2.5, "hands": 2.0, "strength": 2.0, "speed": 1.2, "iq": 0.6, "toughness": 0.8},
+	"OL": {"strength": 3.0, "blocking": 3.0, "toughness": 1.0, "iq": 0.8, "speed": 0.3},
+	"DL": {"strength": 3.0, "rush": 2.5, "tackling": 2.0, "speed": 1.0, "toughness": 0.8, "iq": 0.6},
+	"LB": {"tackling": 2.5, "coverage": 2.0, "speed": 2.0, "strength": 1.5, "iq": 1.2, "toughness": 0.8},
+	"CB": {"coverage": 3.0, "speed": 3.0, "ball_skills": 1.5, "iq": 1.0, "strength": 0.4, "toughness": 0.6},
+	"S": {"coverage": 2.5, "speed": 2.5, "tackling": 2.0, "iq": 1.2, "strength": 0.8, "toughness": 0.6},
+	"K": {"leg": 3.0, "accuracy": 3.0, "toughness": 0.2, "speed": 0.1, "strength": 0.1, "iq": 0.1},
+	"P": {"leg": 3.0, "accuracy": 3.0, "toughness": 0.2, "speed": 0.1, "strength": 0.1, "iq": 0.1},
+}
+
+
+## His worth at his position: the ratings weighted by VALUE_W, on the same scale as overall
+## (an average robot is a 60). For choosing upgrades; the overall shown stays the plain mean.
+static func value(robot: Dictionary) -> float:
+	var g := String(robot.get("group", ""))
+	var w: Dictionary = VALUE_W.get(g, {})
+	var s := 0.0
+	var tw := 0.0
+	for k in keys(robot):
+		var wk := float(w.get(k, 1.0))
+		s += wk * (eff(robot, k) - mean_for(g, k) + BASE)
+		tw += wk
+	return s / maxf(tw, 0.001)
+
+
 ## One number for the robot: the mean of his ratings.
 static func overall(robot: Dictionary) -> int:
 	# each rating against his position's average, so an average robot is a 60 anywhere
