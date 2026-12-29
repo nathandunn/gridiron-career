@@ -48,7 +48,8 @@ func _run(g: String, k: String, n: int, offs: Array, defs: Array) -> Array:
 	rng.seed = 11
 	var off := Side.side(0, "average", "average", rng)
 	var dfn := Side.side(1, "average", "average", rng)
-	if g != "":
+	var shake := int(k.substr(1)) + 1 if g == "placebo" else 0
+	if g != "" and g != "placebo":
 		var tm: Dictionary = off if g in OFF_G else dfn
 		for s in tm["roster"]:
 			var r: Dictionary = tm["roster"][s]
@@ -59,6 +60,8 @@ func _run(g: String, k: String, n: int, offs: Array, defs: Array) -> Array:
 		var s := PlaySim.new()
 		var r2 := RandomNumberGenerator.new()
 		r2.seed = 100003 * i + 1
+		for _s in shake:
+			r2.randi()
 		var pr := RandomNumberGenerator.new()
 		pr.seed = 31 * i + 5
 		s.setup(off, dfn, Library.play(offs[pr.randi() % offs.size()]), Library.play(defs[pr.randi() % defs.size()]), _situation(i), r2)
@@ -81,6 +84,11 @@ func _init() -> void:
 	for g in GROUPS:
 		for k in Robot.CORE + (Robot.SKILLS[g] as Array):
 			cells.append([g, k])
+	for pi in 4:
+		cells.append(["placebo", "p%d" % pi])
+	var only := String(env.call("ONLY", ""))
+	if only != "":
+		cells = cells.filter(func(c): return (String(c[0]) + ":" + String(c[1])) in only.split(","))
 	var mine: Array = []
 	for ci in cells.size():
 		if ci % shards == shard:
@@ -90,11 +98,13 @@ func _init() -> void:
 		return
 	var t0 := Time.get_ticks_msec()
 	var base := _run("", "", n, offs, defs)
+	# placebo: the same plain sides, the dice shaken once (a run every boosted run resembles once
+	# a play goes differently) - the luck shared with the plain run, to subtract from each cell
 	for cell in mine:
 		var g := String(cell[0])
 		var k := String(cell[1])
 		var b := _run(g, k, n, offs, defs)
-		var sign := 1.0 if g in OFF_G else -1.0
+		var sign := 1.0 if g in OFF_G or g == "placebo" else -1.0
 		var rec := {"group": g, "rating": k, "n": n, "boost": boost}
 		for m in base[0]:
 			var sum := 0.0

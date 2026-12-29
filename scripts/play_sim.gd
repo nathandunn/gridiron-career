@@ -1539,7 +1539,8 @@ func _sep(r: P) -> float:
 func _ball_speed(dist: float) -> float:
 	var qb: P = by_slot.get("o:QB")
 	var arm := float(qb.body.get("arm", QB_ARM)) if qb != null else QB_ARM
-	return 17.5 + 6.0 * arm * clampf(dist / 30.0, 0.3, 1.0)
+	var zip := clampf(1.0 + float(K.get("arm_zip", 0.12)) * _skill(qb, "arm"), 0.8, 1.2) if qb != null else 1.0
+	return (17.5 + 6.0 * arm * clampf(dist / 30.0, 0.3, 1.0)) * zip
 
 
 ## Where the ball would meet the receiver and how long it would fly.
@@ -1631,7 +1632,14 @@ func _smart_wait(p: P, r: P) -> bool:
 	if p.slot != "QB" or r == null:
 		return false
 	var qiq := clampf(float(p.body.get("iq", 1.0)), 0.6, 1.4)
-	if t - 0.3 > float(K.get("qb_wait", 1.9)) * qiq or _rusher_d_seen(p) < float(K.get("qb_calm", 2.6)):
+	# behind on the scoreboard, a sharp passer gives the deep routes longer to come open (more
+	# so the further behind and the later it is) - and takes the odd extra sack for it
+	var wait := float(K.get("qb_wait", 1.9)) * qiq
+	var sd := int(ctx.get("score_diff", 0))
+	if sd < 0:
+		var late := 1.0 if int(ctx.get("quarter", 1)) >= 3 else 0.5
+		wait *= 1.0 + float(K.get("qb_wait_behind", 0.5)) * clampf(-sd / 7.0, 0.3, 1.0) * late
+	if t - 0.3 > wait or _rusher_d_seen(p) < float(K.get("qb_calm", 2.6)):
 		return false
 	if _throw_value(_predict(r, 0.8).y, _open(p, r)) >= float(K.get("qb_dump", 0.0)):
 		return false
@@ -1807,7 +1815,9 @@ func _throw(qb: P, r: P) -> bool:
 	var T: float = lc[1]
 	var dist := qb.pos.distance_to(c)
 	stat["throw_depth"] = c.y
-	var sigma := (0.25 + 0.012 * dist + 0.0009 * dist * dist) * (1.3 - float(qb.body.get("acc", QB_ACC))) * float(K["throw_err"])
+	# a big arm keeps the long ball on line
+	var long_k := clampf(1.0 - float(K.get("arm_long", 0.3)) * _skill(qb, "arm"), 0.6, 1.4)
+	var sigma := (0.25 + 0.012 * dist + 0.0009 * dist * dist * long_k) * (1.3 - float(qb.body.get("acc", QB_ACC))) * float(K["throw_err"])
 	if _rusher_d(qb) < 2.0:
 		sigma *= float(K.get("hurry_err", 2.3))   # hit as he throws: it sails
 	elif _pushed_back(qb) >= 1:
@@ -1849,7 +1859,21 @@ func _sig(x: float) -> float:
 
 ## A bullet comes in hot: good hands hold it, poor hands drop it more.
 func _bullet_catch(r: P) -> float:
-	return clampf(0.66 + 0.3 * float(r.body.get("hands", 0.7)), 0.7, 0.96)
+	return clampf((0.66 + 0.3 * float(r.body.get("hands", 0.7))) * (1.0 + 0.1 * _skill(r, "hands")), 0.6, 0.98)
+
+
+## A defender's play on the ball: a corner's ball skills, a safety's or linebacker's coverage.
+func _ball_play(e: P) -> float:
+	if e.group == "CB":
+		return _skill(e, "ball_skills")
+	if e.group in ["S", "LB"]:
+		return 0.7 * _skill(e, "coverage")
+	return 0.0
+
+
+## How well a defender stays with his man and reads the throw: his coverage rating.
+func _cover_skill(e: P) -> float:
+	return _skill(e, "coverage") if e.group in ["CB", "S", "LB"] else -0.5
 
 
 var miss_info := {}
@@ -2074,6 +2098,11 @@ func _run_route(p: P) -> void:
 		p.wp += 1
 		if p.wp >= p.route.size():
 			p.route_done = true
+		elif p.vel.length() > 2.0:
+			# a real cut: the man on him has to read it - a sharp route runner wins a step here
+			var nd := (p.route[p.wp] as Vector2 - p.pos).normalized()
+			if nd.dot(p.vel.normalized()) < 0.8:
+				p.mem["_break_t"] = t
 		return
 	_toward(p, w, 1.0, 0.0 if p.wp < p.route.size() - 1 or not p.route_stop else 2.5)
 
@@ -2823,6 +2852,9 @@ func _cover_man(p: P) -> void:
 		_cover_zone(p)
 		return
 	var lag := clampf((0.38 - 0.28 * float(p.body["agility"])) / float(p.body.get("iq", 1.0)), 0.05, 0.45)
+	# just after his man's break: routes against coverage decide who gains the step
+	if t - float(m.mem.get("_break_t", -9.0)) < 0.7:
+		lag = clampf(lag + float(K.get("route_win", 0.24)) * clampf(_skill(m, "routes") - _cover_skill(p), -1.0, 1.5), 0.03, 0.65)
 	var n := clampi(int(round(lag / DT)), 0, m.hist.size() - 1)
 	var seen: Vector2 = m.hist[m.hist.size() - 1 - n]
 	var seen_v := m.vel
@@ -2971,8 +3003,8 @@ func _ball_react(p: P) -> float:
 		if float(air["t0"]) <= float(p.mem.get("_peek_until", -1.0)) or p.pos.y < p.cover.pos.y - 1.0:
 			return 0.05
 		var iq := clampf((float(p.body.get("iq", 1.0)) - 0.6) / 0.8, 0.0, 1.0)
-		return clampf(float(K.get("trail_react", 0.32)) - 0.2 * iq, 0.08, 0.4)
-	return clampf(float(K.get("air_react", 0.3)) - 0.25 * p.d("vision"), 0.08, 0.5)
+		return clampf(float(K.get("trail_react", 0.32)) - 0.2 * iq - float(K.get("cover_react", 0.08)) * _cover_skill(p), 0.05, 0.45)
+	return clampf(float(K.get("air_react", 0.3)) - 0.25 * p.d("vision") - float(K.get("cover_react", 0.08)) * _cover_skill(p), 0.05, 0.55)
 
 
 func _drive_air(p: P) -> void:
@@ -3434,7 +3466,7 @@ func _blitz_pickup() -> void:
 		var winning := float(cur.mem.get("_rate", 0.0)) < -0.3
 		if not (shared or worse or winning):
 			continue
-		var see := (0.8 + 2.2 * clampf(_skill(b, "blocking") + 0.5, 0.0, 1.5)) * float(K.get("pickup", 1.0))
+		var see := (0.8 + 2.2 * clampf(_skill(b, "blocking") + 0.5, 0.0, 1.5)) * float(K.get("pickup", 1.0)) * clampf(1.0 + 0.5 * _skill(b, "iq"), 0.5, 1.6)
 		stat["pickup_chances"] = int(stat.get("pickup_chances", 0)) + 1
 		if rng.randf() < see * DT:
 			stat["pickups"] = int(stat.get("pickups", 0)) + 1
@@ -3701,7 +3733,8 @@ func _arrive() -> void:
 		return
 	if best_d != null:
 		var q := 1.0 - dd / REACH
-		var p_int := float(best_d.body["hands"]) * 0.42 * q * _placement(true)
+		var bp := _ball_play(best_d)
+		var p_int := float(best_d.body["hands"]) * 0.42 * q * _placement(true) * clampf(1.0 + float(K.get("ball_int", 0.6)) * bp, 0.4, 2.0)
 		if best_d.intent in ["play_ball", "jump_route"]:
 			p_int *= 1.35
 		if best_o == null:
@@ -3709,7 +3742,7 @@ func _arrive() -> void:
 		if rng.randf() < p_int:
 			_intercept(best_d)
 			return
-		var p_pbu := 0.45 * q * (0.5 + float(best_d.body["agility"]) * 0.6) * _placement(true)
+		var p_pbu := 0.45 * q * (0.5 + float(best_d.body["agility"]) * 0.6) * _placement(true) * clampf(1.0 + float(K.get("ball_pbu", 0.5)) * bp, 0.4, 1.8)
 		if best_o == null or rng.randf() < p_pbu * (0.7 if best_o.manner.get("high_point", false) else 1.0):
 			_say("broken up by %s" % best_d.slot)
 			_fx("pbu", best_d, best_o, to)
@@ -3724,12 +3757,16 @@ func _arrive() -> void:
 	if best_o != null:
 		var q := 1.0 - od / REACH
 		var pc := (0.86 + 0.12 * float(best_o.body["hands"])) * (0.7 + 0.3 * q) * float(K["catch"]) * _placement(false)
+		# his hands: good ones hold what poor ones drop
+		var hs := _skill(best_o, "hands")
+		pc *= clampf(1.0 + float(K.get("hands_catch", 0.16)) * hs, 0.75, 1.25)
 		# a covered ball is a fight: a defender close to where it comes down (even a step outside
-		# his reach) gets a hand in or rattles him; and a long ball is harder to bring in
+		# his reach) gets a hand in or rattles him; and a long ball is harder to bring in. Good
+		# hands win more of the fights.
 		var cd := float(stat.get("def_d", 99.0))
 		if cd < CONTEST:
 			var cq := 1.0 - cd / CONTEST
-			pc *= 1.0 - 0.5 * cq
+			pc *= 1.0 - 0.5 * cq * clampf(1.0 - float(K.get("hands_contest", 0.4)) * hs, 0.5, 1.4)
 			if best_d == null and rng.randf() < 0.3 * cq:
 				_say("knocked away")
 				_fx("pbu", best_o, null, to)
@@ -3766,7 +3803,7 @@ func _placement(for_defense: bool) -> float:
 ## The thrown ball meets defender `e`: he may catch it (an interception); if not, it comes off
 ## him - up and away, a loose ball anyone can catch until it hits the ground.
 func _ball_hits(e: P) -> void:
-	var p_int := float(e.body["hands"]) * float(K.get("hit_int", 0.22)) * _placement(true)
+	var p_int := float(e.body["hands"]) * float(K.get("hit_int", 0.22)) * _placement(true) * clampf(1.0 + float(K.get("ball_int", 0.6)) * _ball_play(e), 0.4, 2.0)
 	if e.intent in ["play_ball", "jump_route"]:
 		p_int *= 1.3
 	if rng.randf() < p_int:
@@ -3922,8 +3959,10 @@ func _contacts() -> void:
 			p -= 0.05
 		if e.manner.get("strip", false):
 			p -= 0.15
+		# a slippery back makes men miss
+		p -= float(K.get("elusive_tackle", 0.10)) * _skill(c, "elusiveness")
 		if t < c.juke_until:
-			p -= 0.26 * float(c.body["agility"])
+			p -= 0.26 * float(c.body["agility"]) + 0.10 * _skill(c, "elusiveness")
 		if t < c.stiff_until:
 			p -= 0.25 * clampf(float(c.body["power"]) - float(e.body["power"]) + 0.6, 0.0, 1.0)
 		if c.slot == "QB" and not handed and c.pos.y < 0.5:

@@ -234,7 +234,7 @@ static func apply(robot: Dictionary, body: Dictionary) -> Dictionary:
 	b["accel"] = float(b["accel"]) * (1.0 + 0.12 * sp)
 	b["power"] = clampf(float(b["power"]) + 0.15 * _f(robot, "strength"), 0.05, 1.3)
 	b["tough"] = _f(robot, "toughness")
-	b["iq"] = clampf(1.0 + 0.35 * _f(robot, "iq"), 0.4, 1.35)
+	b["iq"] = clampf(1.0 + 0.55 * _f(robot, "iq"), 0.35, 1.5)   # (0.35 before the rating study: too faint to matter)
 	var sk: Array = SKILLS[String(robot["group"])]
 	if "hands" in sk:
 		b["hands"] = clampf(float(b["hands"]) + 0.12 * _f(robot, "hands"), 0.05, 0.99)
@@ -254,9 +254,9 @@ static func apply(robot: Dictionary, body: Dictionary) -> Dictionary:
 	if "tackling" in sk:
 		b["tackle"] = clampf(float(b["tackle"]) + 0.12 * _f(robot, "tackling"), 0.05, 1.1)
 	if "arm" in sk:
-		b["arm"] = clampf(PlaySim.QB_ARM + 0.15 * _f(robot, "arm"), 0.4, 1.2)
+		b["arm"] = clampf(PlaySim.QB_ARM + 0.35 * _f(robot, "arm"), 0.4, 1.4)
 	if "accuracy" in sk:
-		b["acc"] = clampf(PlaySim.QB_ACC + 0.12 * _f(robot, "accuracy"), 0.3, 1.1)
+		b["acc"] = clampf(PlaySim.QB_ACC + 0.25 * _f(robot, "accuracy"), 0.3, 1.15)
 	return apply_parts(robot, b)
 
 
