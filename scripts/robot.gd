@@ -147,16 +147,19 @@ static func rating(robot: Dictionary, k: String) -> float:
 const VALUE_W := {
 	# from tests/rating_study.gd v3 (data/rating_study_v3.txt: +15 against -15 on the same
 	# 4,000 plays): weights in proportion to the measured value per play; toughness kept at 0.6
-	# (it keeps parts on, and the study had wear off)
-	"QB": {"iq": 3.0, "accuracy": 1.8, "arm": 1.2, "toughness": 0.6, "speed": 0.3, "strength": 0.3},
+	# (it keeps parts on, and the study had wear off). Then the game-level study
+	# (data/game_rating_study_v1.txt: points a game over 420 paired games) moved the defensive
+	# line to strength and rush, linebackers and safeties to speed, the QB's arm up, and routes
+	# and corner coverage down.
+	"QB": {"iq": 3.0, "accuracy": 1.8, "arm": 1.6, "toughness": 0.6, "speed": 0.3, "strength": 0.3},
 	"RB": {"speed": 3.0, "elusiveness": 1.0, "iq": 0.9, "strength": 0.4, "hands": 0.3, "toughness": 0.6},
-	"WR": {"speed": 2.5, "hands": 2.5, "strength": 1.0, "routes": 0.7, "iq": 0.6, "toughness": 0.6},
+	"WR": {"speed": 2.5, "hands": 2.5, "strength": 1.0, "routes": 0.3, "iq": 0.6, "toughness": 0.6},
 	"TE": {"hands": 2.0, "blocking": 2.0, "strength": 1.0, "speed": 1.0, "toughness": 0.6, "iq": 0.5},
 	"OL": {"blocking": 3.0, "strength": 1.6, "iq": 0.6, "toughness": 0.6, "speed": 0.2},
-	"DL": {"tackling": 3.0, "rush": 2.7, "speed": 1.3, "strength": 1.0, "toughness": 0.6, "iq": 0.2},
-	"LB": {"tackling": 3.0, "speed": 2.5, "strength": 2.0, "coverage": 0.8, "toughness": 0.6, "iq": 0.3},
-	"CB": {"speed": 3.0, "ball_skills": 0.7, "coverage": 0.5, "strength": 0.5, "toughness": 0.6, "iq": 0.3},
-	"S": {"speed": 3.0, "coverage": 0.9, "tackling": 0.7, "strength": 0.6, "iq": 0.6, "toughness": 0.6},
+	"DL": {"strength": 2.5, "rush": 2.5, "tackling": 1.5, "speed": 1.3, "toughness": 0.6, "iq": 0.2},
+	"LB": {"speed": 3.0, "tackling": 1.5, "strength": 1.5, "coverage": 0.8, "toughness": 0.6, "iq": 0.3},
+	"CB": {"speed": 3.0, "ball_skills": 0.7, "coverage": 0.3, "strength": 0.5, "toughness": 0.6, "iq": 0.3},
+	"S": {"speed": 3.0, "coverage": 0.6, "tackling": 0.7, "strength": 0.6, "iq": 0.6, "toughness": 0.6},
 	"K": {"leg": 3.0, "accuracy": 3.0, "toughness": 0.2, "speed": 0.1, "strength": 0.1, "iq": 0.1},
 	"P": {"leg": 3.0, "accuracy": 3.0, "toughness": 0.2, "speed": 0.1, "strength": 0.1, "iq": 0.1},
 }
