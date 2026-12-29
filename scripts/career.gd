@@ -1416,7 +1416,7 @@ static func _plan_row(rows: Array, slot: String, was: Dictionary, now: Dictionar
 		if a == b:
 			continue
 		parts.append("%s %s -> %s" % [String(Robot.PART_LABEL[k]).to_lower(), a, b])
-		steps.append({"k": k, "to": b})
+		steps.append({"k": k, "from": a, "to": b})
 		var probe := {"parts": {k: {"tier": a, "hp": 1}}}
 		for guard in 5:
 			var nt := next_tier(probe, k)

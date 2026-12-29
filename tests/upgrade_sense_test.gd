@@ -14,7 +14,9 @@ func _init() -> void:
 		print("%-5s %s   %s" % [s, ", ".join(row["parts"]), ", ".join(row["gains"])])
 		for st in row["steps"]:
 			var g := String(Career.team(0)["starters"][s]["group"]) if Career.team(0)["starters"].has(s) else s
-			first[g + ":" + String(st["k"])] = true
+			# replacing a junk part is always fair game; an upgrade of a good part must suit him
+			if String(st.get("from", "")) != "Junk":
+				first[g + ":" + String(st["k"])] = true
 	for k in first:
 		if k.begins_with("OL:") or k.begins_with("DL:"):
 			assert(not (k.ends_with("lleg") and k.begins_with("OL:")), "a lineman's legs bought before his strength: " + k)
