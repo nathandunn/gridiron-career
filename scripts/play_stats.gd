@@ -170,8 +170,16 @@ static func best_of(names: Array, need: float, defense: bool, weights: Dictionar
 
 ## A grade for a call: where it ranks among all the playbook's plays of that side for this
 ## distance. {p, margin, rank, of, best, best_p, avg_p, grade}
-static func grade(name: String, need: float, defense: bool) -> Dictionary:
+## The playbook ranked for one need (yards to go) and side: the same for every card in a hand,
+## so worked out once and kept (a Recommended hand grades 24 cards).
+static var _table_cache := {}
+
+
+static func _table(need: float, defense: bool) -> Array:
 	var names := Library.plays_for("defense" if defense else "offense")
+	var key := "%s|%s|%d" % [defense, str(need), names.size()]
+	if _table_cache.has(key):
+		return _table_cache[key]
 	var rows: Array = []
 	var mean := 0.0
 	for nm in names:
@@ -180,10 +188,21 @@ static func grade(name: String, need: float, defense: bool) -> Dictionary:
 			continue
 		rows.append([nm, float(s[0]), float(s[1])])
 		mean += float(s[0])
+	if not rows.is_empty():
+		mean /= rows.size()
+		rows.sort_custom(func(a, b): return a[1] > b[1])
+	if _table_cache.size() > 200:
+		_table_cache.clear()
+	_table_cache[key] = [rows, mean]
+	return _table_cache[key]
+
+
+static func grade(name: String, need: float, defense: bool) -> Dictionary:
+	var tb := _table(need, defense)
+	var rows: Array = tb[0]
+	var mean := float(tb[1])
 	if rows.is_empty():
 		return {}
-	mean /= rows.size()
-	rows.sort_custom(func(a, b): return a[1] > b[1])
 	var rank := -1
 	var me: Array = []
 	for i in rows.size():

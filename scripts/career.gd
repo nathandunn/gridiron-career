@@ -93,11 +93,11 @@ static func toggle_star(side: String, card: Dictionary) -> bool:
 		if String(list[i].get("name", "")) == nm:
 			list.remove_at(i)
 			data["starred"][side] = list
-			save()
+			save(true)
 			return false
 	list.append({"name": nm, "text": String(card.get("text", ""))})
 	data["starred"][side] = list
-	save()
+	save(true)
 	return true
 
 
@@ -116,7 +116,7 @@ static func set_deal_mode(side: String, m: String) -> void:
 	if not data.has("deal_mode"):
 		data["deal_mode"] = {}
 	data["deal_mode"][side] = m
-	save()
+	save(true)
 
 
 static func stars_only(side: String) -> bool:
@@ -150,6 +150,11 @@ static func _put_aside(why: String) -> void:
 	if FileAccess.file_exists(PATH):
 		DirAccess.copy_absolute(PATH, OLD_PATH)
 	wiped = why
+
+
+static var save_count := 0
+static var save_bytes := 0
+static var save_usec := 0
 
 
 static func ensure() -> void:
@@ -217,7 +222,7 @@ static func begin_game() -> void:
 		if data.has(k):
 			snap[k] = (data[k] as Variant).duplicate(true) if (data[k] is Dictionary or data[k] is Array) else data[k]
 	data["in_game"] = snap
-	save()
+	save(true)
 
 
 static func end_game() -> void:
@@ -236,15 +241,31 @@ static func _undo_interrupted_game() -> void:
 	save()
 
 
-static func save() -> void:
+## Write the career. During a game nothing needs writing until the final whistle: a game cut short
+## is rolled back to kickoff and played out by the coaches (Ironman), so the saves after every snap
+## only cost time - on a phone's browser each one is pushed through to its storage. force: write
+## now anyway (the kickoff snapshot itself, and the person's own choices: starred plays, brains).
+static var _dirty := false
+
+
+static func save(force := false) -> void:
+	if data.has("in_game") and not force:
+		_dirty = true
+		return
+	_dirty = false
 	data["schema"] = SCHEMA
 	if FileAccess.file_exists(PATH):
 		DirAccess.copy_absolute(PATH, PREV_PATH)     # the last good save, in case this write is cut off
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify(data))
+		var t_us := Time.get_ticks_usec()
+		var txt := JSON.stringify(data)
+		f.store_string(txt)
 		f.close()
 		Slots.store_active()  # the whole set (career and AI edits) into the slot in play
+		save_count += 1
+		save_bytes += txt.length()
+		save_usec += Time.get_ticks_usec() - t_us
 		CloudSave.queue()     # and up to the cloud shortly (see cloud.gd)
 
 
@@ -1787,13 +1808,13 @@ static func my_brains() -> Dictionary:
 
 static func set_my_brains(picks0: Dictionary) -> void:
 	data["brains0"] = picks0.duplicate()
-	save()
+	save(true)
 
 
 static func set_my_schemes(coach_name: String, defense_name: String) -> void:
 	data["coach0"] = coach_name
 	data["defense0"] = defense_name
-	save()
+	save(true)
 
 
 static func _random_coach() -> String:

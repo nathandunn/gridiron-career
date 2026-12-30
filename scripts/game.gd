@@ -997,6 +997,21 @@ func hand_grade(p: Play, on_offense: bool) -> Dictionary:
 
 
 ## The playbook play a card is most like (by shape: kind, routes, depth, run hole...).
+## The playbook plays' shapes, worked out once (kept until a play's text changes in the editor):
+## grading a Recommended hand looks up 24 cards against every playbook play, and working the
+## shapes out afresh each time took a third of a second a hand - seconds on a phone.
+static var _feat_cache := {}
+
+
+static func _lib_features(nm: String, lp: Play) -> Dictionary:
+	var c: Variant = _feat_cache.get(nm)
+	if c is Array and String(c[0]) == lp.source:
+		return c[1]
+	var f := Play.features(lp)
+	_feat_cache[nm] = [lp.source, f]
+	return f
+
+
 func nearest_name(p: Play, on_offense: bool) -> String:
 	var fp := Play.features(p)
 	var best := ""
@@ -1005,7 +1020,7 @@ func nearest_name(p: Play, on_offense: bool) -> String:
 		var lp: Play = Library.play(nm)
 		if lp == null:
 			continue
-		var d := Play.feature_distance(fp, Play.features(lp))
+		var d := Play.feature_distance(fp, _lib_features(nm, lp))
 		if d < best_d:
 			best_d = d
 			best = nm

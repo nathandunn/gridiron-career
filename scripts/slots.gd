@@ -163,7 +163,6 @@ static func restart(host: Node) -> void:
 ## For the cloud: every slot, the one in play included.
 static func all_bundles() -> Dictionary:
 	ensure()
-	store_active()
 	var out := {}
 	for i in N:
 		var b := bundle(i)

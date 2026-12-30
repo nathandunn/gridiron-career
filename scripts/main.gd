@@ -75,18 +75,29 @@ func _ready() -> void:
 		# --perf=SECONDS: print the node and object counts and the frame rate every 10 s, then quit
 		var secs := float(args["perf"])
 		await get_tree().create_timer(1.0).timeout
-		calling = ["coach", "coach"]
+		# --perfpick: you call the plays (the picker opens every snap; --autopick picks)
+		calling = ["pick", "coach"] if args.has("perfpick") else ["coach", "coach"]
+		if args.has("speed"):
+			set_speed(float(args["speed"]))
 		hud.close_overlay(false)
-		new_game()
+		new_game(args.has("perfpick"))
 		var t0 := Time.get_ticks_msec()
 		while (Time.get_ticks_msec() - t0) / 1000.0 < secs:
 			await get_tree().create_timer(10.0).timeout
 			if args.has("perfshot"):
 				get_viewport().get_texture().get_image().save_png(String(args["perfshot"]))
-			print("PERF t=%d nodes=%d objects=%d orphans=%d fps=%d draws=%d plays=%d" % [(Time.get_ticks_msec() - t0) / 1000,
+			print("PERF t=%d nodes=%d objects=%d orphans=%d fps=%d draws=%d drives=%d mem=%.1fMB worst_frame=%dms snaps=%d" % [(Time.get_ticks_msec() - t0) / 1000,
 				Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT),
 				Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Engine.get_frames_per_second(),
-				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), game.drives.size() if game != null else -1])
+				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), game.drives.size() if game != null else -1,
+				Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, int(_worst_frame * 1000.0), game.log.size() if game != null else -1])
+			_worst_frame = 0.0
+			var pt: Array = []
+			for k in _phase_time:
+				pt.append("%s %.0fs/%d" % [k, _phase_time[k], int(_phase_enter.get(k, 0))])
+			print("  time in: " + ", ".join(pt))
+			print("  saves=%d (%.0f KB each, %d ms total)" % [Career.save_count, Career.save_bytes / 1024.0 / maxf(Career.save_count, 1), Career.save_usec / 1000])
+			print("  phase=%s overlay=%s paused=%s wait=%.2f title=%s" % [_phase, hud.any_overlay(), paused, _wait, hud._trail if "_trail" in hud else ""])
 		get_tree().quit()
 		return
 	if args.has("swipetest"):
@@ -332,6 +343,51 @@ func _ready() -> void:
 				await get_tree().create_timer(1.0).timeout
 				print("SKIPTEST from=%s plays=%d poss_changed=%s phase=%s overlay=%s" % [ph0, game.log.size() - n0, game.poss != p0, _phase, hud.any_overlay()])
 			"slots": hud.open_slots()
+			"uitime":
+				# how long each screen takes to build (ms, mean of 5, each time a fresh build)
+				for i in 120:
+					await get_tree().create_timer(0.25).timeout
+					if _phase == "pregame":
+						hud.close_overlay(false)
+						new_game(true)
+					if _phase == "picking" and hud.any_overlay():
+						break
+				var side := "offense" if game.poss == 0 else "defense"
+				var screens := {
+					"play picker (all 24)": func(): Career.set_deal_mode(side, "all"); hud.open_picker(game, 0, side, _deal(side), game.coach_suggest(side == "offense", _hand)),
+					"play picker (recommended 8)": func(): Career.set_deal_mode(side, "rec"); hud.open_picker(game, 0, side, _deal(side), game.coach_suggest(side == "offense", _hand)),
+					"roster": func(): hud.open_roster(0),
+					"robot page": func(): hud.open_robot(String(Career.team(0)["starters"]["QB"]["id"])),
+					"week screen": func(): hud.open_next(),
+					"teams/brains": func(): hud.open_teams(false),
+					"box score": func(): hud.show_stats(game, "quarter", {"q": 1}),
+					"menu": func(): hud.open_menu(),
+					"settings": func(): hud.open_settings(),
+					"save slots": func(): hud.open_slots(),
+				}
+				for nm in screens:
+					var tot := 0
+					var worst := 0
+					for i in 5:
+						var t0 := Time.get_ticks_usec()
+						screens[nm].call()
+						var dt := Time.get_ticks_usec() - t0
+						await get_tree().process_frame
+						tot += dt
+						worst = maxi(worst, dt)
+						await get_tree().process_frame
+					print("UITIME %-28s mean %4d ms  worst %4d ms  nodes now %d" % [nm, tot / 5000, worst / 1000, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+				for mode in ["all", "rec", "star"]:
+					Career.set_deal_mode(side, mode)
+					var t1 := Time.get_ticks_usec()
+					for i in 5:
+						_deal(side)
+					print("UITIME deal a hand (%s)%s mean %4d ms" % [mode, " ".repeat(12 - mode.length()), (Time.get_ticks_usec() - t1) / 5000])
+				var t2 := Time.get_ticks_usec()
+				for i in 5:
+					game.coach_suggest(side == "offense", _hand)
+				print("UITIME coach's pick                 mean %4d ms" % [(Time.get_ticks_usec() - t2) / 5000])
+				Career.set_deal_mode(side, "rec")
 			"lockshot":
 				for i in 120:
 					await get_tree().create_timer(0.25).timeout
@@ -969,7 +1025,7 @@ func _offer_audible(snap: Dictionary, force := false) -> bool:
 	_aud_team = u
 	_aud_side = "offense" if game.poss == u else "defense"
 	_aud_snap = snap
-	_aud_hand = _deal(_aud_side)
+	_aud_hand = []      # dealt only if the audible screen is opened (most snaps it isn't)
 	return not OS.get_cmdline_user_args().has("--autopick")
 
 
@@ -1010,6 +1066,8 @@ func audible_go() -> void:
 ## The audible screen: the play-calling screen (same cards, grades, stars and filter), with
 ## your call and their look at the top and a big "keep it".
 func _show_audible() -> void:
+	if _aud_hand.is_empty():
+		_aud_hand = _deal(_aud_side)
 	hud.open_picker(game, _aud_team, _aud_side, _aud_hand, game.coach_suggest(_aud_side == "offense", _aud_hand), _aud_snap)
 
 
@@ -1609,6 +1667,9 @@ func _next() -> void:
 			_skip_drive = false
 			_phase = "qbreak"
 			hud.show_stats(game, "quarter", snap)
+			if OS.get_cmdline_user_args().has("--autopick"):
+				# test hook: the person carries on from the break
+				(func(): hud.close_overlay(false); resume_after_break()).call_deferred()
 			return
 	if game.over:
 		sim = null
@@ -1714,7 +1775,20 @@ func _start_snap(snap: Dictionary) -> void:
 		hud.show_audible_button(true)
 
 
+var _worst_frame := 0.0
+
+
+var _phase_time := {}
+var _phase_enter := {}
+var _last_phase := ""
+
+
 func _process(delta: float) -> void:
+	_worst_frame = maxf(_worst_frame, delta)
+	_phase_time[_phase] = float(_phase_time.get(_phase, 0.0)) + delta
+	if _phase != _last_phase:
+		_phase_enter[_phase] = int(_phase_enter.get(_phase, 0)) + 1
+		_last_phase = _phase
 	if hud == null or game == null:
 		return
 	if _batch_left > 0:
