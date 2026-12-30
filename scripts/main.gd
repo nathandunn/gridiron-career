@@ -721,6 +721,36 @@ static func is_handheld() -> bool:
 
 ## Pay during the game (each touchdown, takeaway, big play... paid as it happens, with a coin
 ## alert) or all at the final whistle. A setting; during is the default.
+## ---- game flow switches (kept on this device) ------------------------------------------------
+## Audibles on demand: no 2-second window before every snap - the A button (and the A key) lights
+##   up in the pre-snap moment, which lasts at least AUD_DEMAND real seconds so there's time to tap.
+## Quick flow: at 2x or faster, the pauses after a play and before the snap go twice as fast.
+const AUD_DEMAND := 1.0
+var _flow := {}
+
+
+func flow_on(key: String) -> bool:
+	if OS.get_cmdline_user_args().has("--noflow"):
+		return false          # test hook: the old flow, for timing against the new
+	if _flow.is_empty():
+		var cf := ConfigFile.new()
+		cf.load(GFX_CFG)
+		_flow = {"aud_demand": bool(cf.get_value("flow", "aud_demand", true)), "quick": bool(cf.get_value("flow", "quick", true))}
+	return bool(_flow.get(key, true))
+
+
+func set_flow(key: String, on: bool) -> void:
+	flow_on(key)
+	_flow[key] = on
+	var cf := ConfigFile.new()
+	cf.load(GFX_CFG)
+	cf.set_value("flow", key, on)
+	cf.save(GFX_CFG)
+
+
+var _presnap_real := 0.0
+
+
 func pay_live_on() -> bool:
 	var cf := ConfigFile.new()
 	if cf.load(GFX_CFG) == OK and cf.has_section_key("pay", "live"):
@@ -1050,6 +1080,7 @@ func audible_pressed() -> void:
 	if _phase != "presnap" or not _aud_ready:
 		return
 	hud.show_audible_button(false)
+	hud.audible_hint(false)
 	_phase = "audible"
 	_show_audible()
 
@@ -1769,13 +1800,24 @@ func _start_snap(snap: Dictionary) -> void:
 	_wait = PRESNAP
 	if snap.has("audibles"):
 		_wait = maxf(_wait, 2.2)         # time to read the check
+	_presnap_real = 0.0
 	if _aud_ready:
-		# audibles on: a short window before the snap; press "Audible?" in it to check out of the call
-		_aud_look = AUDIBLE_WINDOW
-		hud.show_audible_button(true)
+		if flow_on("aud_demand"):
+			# on demand: no window - the A button lights up for the pre-snap moment
+			_aud_look = 0.0
+			hud.audible_hint(true)
+		else:
+			# a short window before the snap; press "Audible?" in it to check out of the call
+			_aud_look = AUDIBLE_WINDOW
+			hud.show_audible_button(true)
 
 
 var _worst_frame := 0.0
+
+
+## Quick flow: the pauses around a play go twice as fast at 2x and up.
+func _quick_k() -> float:
+	return 2.0 if speed >= 2.0 and flow_on("quick") else 1.0
 
 
 var _phase_time := {}
@@ -1821,12 +1863,16 @@ func _process(delta: float) -> void:
 					_aud_ready = false
 					hud.show_audible_button(false)
 				return
-			_wait -= d
+			_wait -= d * _quick_k()
+			_presnap_real += delta
+			if _aud_ready and flow_on("aud_demand") and _presnap_real < AUD_DEMAND:
+				return       # on demand: at least a moment to tap A
 			if _wait <= 0.0:
 				_phase = "live"
 				_acc = 0.0
 				_aud_ready = false
 				hud.show_audible_button(false)
+				hud.audible_hint(false)
 				hud.show_board(false)   # the scoreboard steps aside while the ball is live
 		"live":
 			_acc += minf(d, 10.0)
@@ -1865,7 +1911,7 @@ func _process(delta: float) -> void:
 				_phase = "after"
 				_wait = maxf(_wait, AFTER) if _wait > AFTER else AFTER
 		"after", "kick":
-			_wait -= d
+			_wait -= d * (_quick_k() if _phase == "after" else 1.0)
 			if _wait <= 0.0:
 				if not _broken_mine().is_empty():
 					_phase = "injury"

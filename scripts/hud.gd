@@ -757,6 +757,26 @@ func _build_controls() -> void:
 	mark_speed(main.speed)
 
 
+## Audibles on demand: the A button lights up for the pre-snap moment - tap it to audible.
+var _aud_tw: Tween
+
+
+func audible_hint(on: bool) -> void:
+	if _aud_toggle == null:
+		return
+	if _aud_tw != null and _aud_tw.is_valid():
+		_aud_tw.kill()
+	_aud_toggle.scale = Vector2.ONE
+	if on:
+		_aud_toggle.add_theme_color_override("font_color", YELLOW)
+		_aud_toggle.pivot_offset = _aud_toggle.size * 0.5
+		_aud_tw = create_tween().set_loops()
+		_aud_tw.tween_property(_aud_toggle, "scale", Vector2(1.12, 1.12), 0.25)
+		_aud_tw.tween_property(_aud_toggle, "scale", Vector2.ONE, 0.25)
+	else:
+		_mark_aud()
+
+
 func _mark_aud() -> void:
 	if _aud_toggle == null:
 		return
@@ -4142,6 +4162,13 @@ func open_settings() -> void:
 	var pb := _button("Pay: %s" % ("during the game" if pl else "after the game"), func(): main.set_pay_live(not main.pay_live_on()); open_settings(), true)
 	pb.button_pressed = pl
 	box.add_child(pb)
+	_help_head(box, "Game flow", "Audibles on demand: no 2-second wait before every snap; the A button lights up in the pre-snap moment (or press the A key) to check out of your call. Off: the old window with Tap to audible and GO.\nQuick flow: at 2x and faster, the pauses after each play and before the snap go twice as fast.", CYAN)
+	for fk in [["aud_demand", "Audibles: %s", "on demand", "2-second window"], ["quick", "Quick flow: %s", "on", "off"]]:
+		var key: String = fk[0]
+		var on: bool = main.flow_on(key)
+		var fb := _button(String(fk[1]) % (fk[2] if on else fk[3]), func(): main.set_flow(key, not main.flow_on(key)); open_settings(), true)
+		fb.button_pressed = on
+		box.add_child(fb)
 	_cloud_section(box)
 	_section(box, "Start over")
 	box.add_child(_label("A new season wipes this one: a fresh draft, $5,000.", fs - 2, DIM))
