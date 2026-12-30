@@ -866,7 +866,9 @@ func _build_ui() -> void:
 		if Career.wiped != "":
 			hud.toast("NEW CAREER\n" + Career.wiped, 5.0)
 			Career.wiped = ""
-		if Career.interrupted:
+		if not Career.resume.is_empty():
+			_resume_game()
+		elif Career.interrupted:
 			Career.interrupted = false
 			_coaches_finish()
 
@@ -920,6 +922,70 @@ func reopen_panel() -> Callable:
 
 ## A new game. With start false it waits on the set-up panel (coach, brains, play calling,
 ## your robots, the rival) until Kick off.
+## The game in progress, saved so a reload picks it up here: at kickoff, at every score, change of
+## possession and quarter, and when the page is hidden or closed.
+var _last_cp_ms := -100000
+
+
+func _checkpoint(force := true) -> void:
+	if not Career.loaded or game == null or game.over or Career.sim_mode() or not Career.data.has("in_game"):
+		return
+	# at most one every 20 real seconds between quarter ends (each is a save, heavy on a phone)
+	if not force and Time.get_ticks_msec() - _last_cp_ms < 20000:
+		return
+	_last_cp_ms = Time.get_ticks_msec()
+	Career.checkpoint({"game": game.checkpoint(), "purse_start": game.get_meta("purse_start", [-1, -1]),
+		"played_on": played_on.duplicate(), "calling": calling.duplicate(), "qlen": qlen})
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_WM_GO_BACK_REQUEST]:
+		if game != null and _phase != "live":
+			_checkpoint()
+
+
+## Pick up a game cut short (the page closed, froze or was reloaded) from its last checkpoint.
+func _resume_game() -> void:
+	var st: Dictionary = Career.resume
+	Career.resume = {}
+	hud.close_overlay(false)
+	calling = st.get("calling", calling)
+	qlen = float(st.get("qlen", qlen))
+	coaches[1] = Career.opponent_coach()
+	defenses[1] = Career.opponent_defense()
+	var mine := Career.my_schemes()
+	coaches[0] = mine[0]
+	defenses[0] = mine[1]
+	picks[0] = Career.my_brains()
+	game = Game.new()
+	game.setup(Team.build(0, coaches[0], picks[0], calling[0], defenses[0]), Team.build(1, coaches[1], picks[1], calling[1], defenses[1]), qlen, randi())
+	if not game.restore(String(st.get("game", ""))):
+		# the checkpoint can't be read: the coaches play it out from kickoff instead
+		var snap: Dictionary = Career.data["in_game"]
+		snap.erase("resume")
+		for k in snap:
+			Career.data[k] = snap[k]
+		Career.data.erase("in_game")
+		_coaches_finish()
+		return
+	game.set_meta("purse_start", st.get("purse_start", [Career.money(0), Career.money(1)]))
+	played_on = st.get("played_on", {})
+	sim = null
+	_skip_drive = false
+	_choice = {}
+	_seen_q = game.quarter_ends.size()
+	_broke_seen = game.broken.size()
+	_broke_bench = {}
+	view.set_play(null, game.poss, game.yl, game.to_go)
+	hud.show_state(game)
+	hud.show_call("")
+	hud.show_result("")
+	print("RESUMED q=%d clock=%s score=%s poss=%d yl=%.0f down=%d log=%d" % [game.quarter, game.clock_text(), game.score, game.poss, game.yl, game.down, game.log.size()])
+	hud.toast("PICKED UP WHERE YOU LEFT OFF\nQ%d %s · %d-%d" % [game.quarter, game.clock_text(), game.score[0], game.score[1]], 4.0)
+	_phase = "after"
+	_wait = 0.6
+
+
 func new_game(start := true) -> void:
 	_broke_seen = 0
 	_broke_bench = {}
@@ -945,7 +1011,8 @@ func new_game(start := true) -> void:
 	if Career.loaded:
 		game.set_meta("purse_start", [Career.money(0), Career.money(1)])    # for the pay card: started, earned, spent
 		if start and not Career.sim_mode():
-			Career.begin_game()      # a reload before the final whistle goes back to here
+			Career.begin_game()      # a reload before the final whistle picks up from the last checkpoint
+			_checkpoint.call_deferred()
 	sim = null
 	_skip_drive = false
 	_seen_q = 0
@@ -1887,8 +1954,13 @@ func _process(delta: float) -> void:
 				view.alpha = 1.0
 				var poss_before := game.poss
 				var score_before: Array = game.score.duplicate()
+				var q_before := game.quarter
 				Batch._fold_tally(game, sim)
 				var e := game.finish(sim)
+				if game.quarter != q_before:
+					_checkpoint.call_deferred(true)
+				elif game.poss != poss_before or game.score != score_before:
+					_checkpoint.call_deferred(false)
 				if not sim.parts_lost.is_empty() or game.teams[1].has("roster"):
 					for ln in game.coach_fixes(1):          # the rival's coach sees to his broken robots
 						hud.caption("%s coach: %s" % [Career.team(1)["name"] if Career.loaded else "Blue", ln], false, Color(0.6, 0.8, 1.0))

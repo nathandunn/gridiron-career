@@ -96,6 +96,49 @@ func setup(red: Dictionary, blue: Dictionary, quarter_secs: float, seed_v: int) 
 	_kickoff(1 - opened)
 
 
+## ---- picking a game up where it left off --------------------------------------------------------
+## Everything about the game in progress (score, clock, ball, downs, stats, log, the kit...) as
+## text: the robots themselves (and their wear) live in the career, so a reload rebuilds the teams
+## from there and puts this back. Objects (plays, brains) are left out: none are needed between
+## snaps.
+const NO_CHECKPOINT := ["teams", "rng", "script"]
+
+
+static func _plain(v: Variant) -> Variant:
+	if v is Object:
+		return null
+	if v is Dictionary:
+		var d := {}
+		for k in v:
+			d[k] = _plain(v[k])
+		return d
+	if v is Array:
+		return (v as Array).map(func(x): return _plain(x))
+	return v
+
+
+func checkpoint() -> String:
+	var d := {}
+	for pr in get_property_list():
+		if int(pr["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE and not (String(pr["name"]) in NO_CHECKPOINT):
+			d[pr["name"]] = _plain(get(pr["name"]))
+	d["__rng"] = [rng.seed, rng.state]
+	return var_to_str(d)
+
+
+func restore(txt: String) -> bool:
+	var d: Variant = str_to_var(txt)
+	if not (d is Dictionary) or not (d as Dictionary).has("score"):
+		return false
+	for k in d:
+		if k == "__rng":
+			rng.seed = int(d[k][0])
+			rng.state = int(d[k][1])
+		elif d[k] != null or not (get(k) is Dictionary or get(k) is Array):
+			set(k, d[k])
+	return true
+
+
 func _say(s: String) -> void:
 	log.append({"text": s, "q": quarter, "clock": clock, "score": score.duplicate(), "kind": "note"})
 

@@ -1005,29 +1005,42 @@ func _sparks(at: Vector3, n: int, c: Color) -> void:
 		m.emission = c
 		m.emission_energy_multiplier = 4.0
 		_spark_mat[c] = m
+	if _spark_mesh == null:
+		_spark_mesh = BoxMesh.new()
+		_spark_mesh.size = Vector3(0.1, 0.1, 0.1)
 	for i in n:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.1, 0.1, 0.1)
-		mi.mesh = bm
+		mi.mesh = _spark_mesh             # one shape shared by every spark (a new mesh each was heavy on phones)
 		mi.material_override = _spark_mat[c]
 		mi.position = at
 		add_child(mi)
 		var v := Vector3(randf_range(-1, 1), randf_range(0.4, 1.6), randf_range(-1, 1)).normalized() * randf_range(3.0, 7.5)
 		_fx_nodes.append({"node": mi, "t0": _t, "life": randf_range(0.35, 0.65), "kind": "spark", "vel": v})
-	var fl := OmniLight3D.new()
-	fl.light_color = c
-	fl.light_energy = 3.0
-	fl.omni_range = 5.0
-	fl.position = at
-	add_child(fl)
-	_fx_nodes.append({"node": fl, "t0": _t, "life": 0.25, "kind": "flash"})
+	# one flash light, moved and re-lit each time (not a new light every spark burst)
+	if _flash == null or not is_instance_valid(_flash):
+		_flash = OmniLight3D.new()
+		_flash.omni_range = 5.0
+		_flash.light_energy = 0.0
+		add_child(_flash)
+	_flash.light_color = c
+	_flash.position = at
+	_flash_t0 = _t
+
+
+var _spark_mesh: BoxMesh
+var _tear_mesh: BoxMesh
+var _flash: OmniLight3D
+var _flash_t0 := -9.0
 
 
 var _tears_now := 0
 
 
 func _tick_fx(delta: float) -> void:
+	if _flash != null and is_instance_valid(_flash):
+		var fu := (_t - _flash_t0) / 0.25
+		_flash.light_energy = 3.0 * (1.0 - fu) if fu < 1.0 else 0.0
+		_flash.visible = fu < 1.0
 	var keep: Array = []
 	_tears_now = 0
 	for n0 in _fx_nodes:
@@ -1387,7 +1400,7 @@ func _celebrate_one(p: PlaySim.P, e: Dictionary, delta: float) -> void:
 	(e["legs"][1] as Node3D).rotation.x = float(legs[1])
 	_gear(p, e, 0.0, delta)
 	# tears: streams of blue drops from both eyes of every crier
-	if p.team != int(_celeb["team"]) and randf() < delta * 9.0:
+	if p.team != int(_celeb["team"]) and randf() < delta * 4.0:
 		var eye_h := (1.95 + float(e["hop"])) - 0.25 * float(e["tilt"])
 		_tear(world(cur, eye_h), yaw)
 
@@ -1402,12 +1415,13 @@ func _tear(at: Vector3, yaw: float) -> void:
 		m.emission = c
 		m.emission_energy_multiplier = 3.0
 		_spark_mat[c] = m
-	if _tears_now > 160:
+	if _tears_now > 60:
 		return                       # enough tears on the field already
+	if _tear_mesh == null:
+		_tear_mesh = BoxMesh.new()
+		_tear_mesh.size = Vector3(0.13, 0.2, 0.13)
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.13, 0.2, 0.13)
-	mi.mesh = bm
+	mi.mesh = _tear_mesh
 	mi.material_override = _spark_mat[c]
 	var side := 0.1 if randf() < 0.5 else -0.1
 	mi.position = at + Vector3(sin(yaw) * 0.25 + cos(yaw) * side, 0, cos(yaw) * 0.25 - sin(yaw) * side)

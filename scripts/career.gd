@@ -230,10 +230,25 @@ static func end_game() -> void:
 		save()
 
 
+## A game cut short with a checkpoint: picked up where it left off (main does it). The career as
+## saved with that checkpoint is the career at that snap - nothing to undo.
+static var resume := {}
+
+
+static func checkpoint(state: Dictionary) -> void:
+	if not data.has("in_game"):
+		return
+	data["in_game"]["resume"] = state
+	save(true)
+
+
 static func _undo_interrupted_game() -> void:
 	if not data.has("in_game"):
 		return
 	var snap: Dictionary = data["in_game"]
+	if snap.has("resume") and snap["resume"] is Dictionary:
+		resume = snap["resume"]
+		return
 	for k in snap:
 		data[k] = snap[k]
 	data.erase("in_game")
@@ -262,11 +277,13 @@ static func save(force := false) -> void:
 		var txt := JSON.stringify(data)
 		f.store_string(txt)
 		f.close()
-		Slots.store_active()  # the whole set (career and AI edits) into the slot in play
+		if not data.has("in_game"):
+			Slots.store_active()  # the whole set (career and AI edits) into the slot in play (after the game)
 		save_count += 1
 		save_bytes += txt.length()
 		save_usec += Time.get_ticks_usec() - t_us
-		CloudSave.queue()     # and up to the cloud shortly (see cloud.gd)
+		if not data.has("in_game"):
+			CloudSave.queue()   # up to the cloud shortly (see cloud.gd) - after the final whistle
 
 
 static func new_team(t: int, seed_v := -1, fit := true) -> Dictionary:
