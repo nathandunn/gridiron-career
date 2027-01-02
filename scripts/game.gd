@@ -1438,6 +1438,9 @@ func kit_left(t: int) -> int:
 	return int(kit[t])
 
 
+const KIT_KEEP_SLOTS := ["QB", "RB", "WR1", "WR2", "WR3", "TE", "CB1", "CB2"]
+
+
 func kit_use(t: int) -> bool:
 	if kit_left(t) <= 0:
 		return false
@@ -1463,8 +1466,11 @@ func coach_fixes(t: int) -> Array:
 			if lost.is_empty():
 				continue
 			if Robot.can_play(r):
-				# a fix takes a kit use; with the kit spent he can still come off for a sub
-				if kit_left(t) > 0:
+				# a fix takes a kit use; with the kit spent he can still come off for a sub. The last
+				# use is kept for a loss that matters - a head or a leg, or anyone who carries, throws
+				# or catches the ball - so a lineman's lost arm doesn't leave the back broken all quarter
+				var matters: bool = lost.has("head") or lost.has("lleg") or lost.has("rleg") or s in KIT_KEEP_SLOTS
+				if kit_left(t) > 1 or (kit_left(t) == 1 and matters):
 					kit_use(t)
 				else:
 					repair_ok = false

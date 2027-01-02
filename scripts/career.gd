@@ -732,9 +732,17 @@ static func coach_fix(starters: Dictionary, bench: Array, slot: String, allow_su
 		return qb_line
 	var sub := best_sub(bench, slot)
 	if not repair_ok and Robot.can_play(r):
-		if not sub.is_empty() and Robot.effective_overall(sub) > Robot.effective_overall(r):
-			swap_in(starters, bench, slot, String(sub["id"]))
-			return "%s comes in for %s at %s." % [sub["name"], r["name"], slot]
+		# kit spent: the best fit robot on the bench (any position that can play there, as he
+		# is now) takes over if he's clearly better than the broken one
+		var g: String = Play.SLOT_GROUP.get(slot, slot)
+		var best := {}
+		var best_v := float(Robot.overall_at(r, g)) + 3.0
+		for b: Dictionary in bench:
+			if Robot.can_play(b) and fits(b, slot) and float(Robot.overall_at(b, g)) > best_v:
+				best = b
+				best_v = float(Robot.overall_at(b, g))
+		if not best.is_empty() and swap_any(starters, bench, slot, String(best["id"])):
+			return "%s comes in for %s at %s." % [best["name"], r["name"], slot]
 		return ""
 	var patched := Robot.effective_overall(r)
 	for k in lost:
@@ -750,6 +758,10 @@ static func coach_fix(starters: Dictionary, bench: Array, slot: String, allow_su
 	for k0 in lost:
 		junk_all += junk_price(k0)
 	if t >= 0 and money(t) < junk_all:
+		# no money for parts: a fit robot off the bench beats a broken one playing on
+		if not sub.is_empty() and Robot.effective_overall(sub) > Robot.effective_overall(r):
+			swap_in(starters, bench, slot, String(sub["id"]))
+			return "%s comes in for %s at %s (no money for parts)." % [sub["name"], r["name"], slot]
 		if Robot.can_play(r):
 			return "%s plays on without his %s (no money)." % [r["name"], " or ".join(lost.map(func(k): return String(Robot.PART_LABEL[k]).to_lower()))]
 		var any := {}
@@ -1096,7 +1108,8 @@ static func pay_game(g: Game) -> Array:
 
 
 ## A rival club gets ready for its next game: repairs all its damage, then spends what it has
-## (above a $400 reserve for repairs) with Best buy, as you could.
+## (above a reserve kept back for repairs) with Best buy, as you could.
+const CLUB_RESERVE := 700
 static func club_ready(t: int) -> Array:
 	var news := coach_repairs(t)
 	var spent := club_spend(t)
@@ -1105,9 +1118,9 @@ static func club_ready(t: int) -> Array:
 	return news
 
 
-## A rival club's Best buy with its own purse (above $400). Returns what it cost.
+## A rival club's Best buy with its own purse (above CLUB_RESERVE). Returns what it cost.
 static func club_spend(t: int) -> int:
-	var budget := maxi(money(t) - 400, 0)
+	var budget := maxi(money(t) - CLUB_RESERVE, 0)
 	if budget <= 0:
 		return 0
 	var spent := _spend(team(t)["starters"], special(t), "win", budget, _opp_of(t))
@@ -1122,7 +1135,7 @@ static func coach_repairs(t: int) -> Array:
 	for r in (tm["starters"].values() + tm["bench"]):
 		for k in Robot.PARTS:
 			# what he had if he can afford it, else patched where it's at
-			if restore_cost(r, k) > 0 and money(t) - restore_cost(r, k) >= 400 and buy_restore(t, r, k):
+			if restore_cost(r, k) > 0 and money(t) - restore_cost(r, k) >= CLUB_RESERVE / 2 and buy_restore(t, r, k):
 				n += 1
 			elif fix_cost(r, k) > 0 and buy_fix(t, r, k):
 				n += 1
