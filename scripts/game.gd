@@ -101,7 +101,7 @@ func setup(red: Dictionary, blue: Dictionary, quarter_secs: float, seed_v: int) 
 ## text: the robots themselves (and their wear) live in the career, so a reload rebuilds the teams
 ## from there and puts this back. Objects (plays, brains) are left out: none are needed between
 ## snaps.
-const NO_CHECKPOINT := ["teams", "rng", "script"]
+const NO_CHECKPOINT := ["teams", "rng", "script", "last_play"]
 
 
 static func _plain(v: Variant) -> Variant:
@@ -172,6 +172,14 @@ func _slot_of(t: int, rob: Dictionary) -> String:
 	for s in roster:
 		if roster[s] == rob or (not rob.is_empty() and String((roster[s] as Dictionary).get("id", "-")) == String(rob.get("id", "+"))):
 			return s
+	# a bench robot (a named returner, or one on the special teams): his own line, "B:<id>"
+	if not rob.is_empty() and rob.has("id"):
+		for b in teams[t].get("bench", []):
+			if String((b as Dictionary).get("id", "-")) == String(rob["id"]):
+				return "B:" + String(rob["id"])
+		for sp in (teams[t].get("special", {}) as Dictionary).values():
+			if String((sp as Dictionary).get("id", "-")) == String(rob["id"]):
+				return "B:" + String(rob["id"])
 	return ""
 
 
@@ -277,6 +285,8 @@ func coach_kick() -> String:
 ## a punt he sends everyone after the kick.
 func coach_return() -> String:
 	var rd := return_due
+	if String(rd.get("mode", "return")) == "down":
+		return "decide"          # coming down inside the five: he lets it go
 	if bool(rd.get("pooch", false)):
 		return "fair"
 	if String(rd.get("kind", "")) == "punt" and rng.randf() < 0.1:
@@ -607,13 +617,11 @@ func _stop_vs(dn: String, run_p: float, need: float) -> float:
 
 ## A PlaySim for the pending call.
 func make_sim() -> PlaySim:
-	var sim := PlaySim.new()
 	var ctx := {"yl": yl, "down": down, "to_go": to_go, "ball_x": ball_x, "quarter": quarter, "clock": clock,
 		"score_diff": score[poss] - score[1 - poss],
 		# a play you called runs the way its card is drawn: only coaches' calls are flipped
 		"no_flip": calling_for(true) == "pick" or pending.has("return")}
-	var r := RandomNumberGenerator.new()
-	r.seed = rng.randi()
+	var seed_v := rng.randi()
 	var off := offense()
 	var dfn := defense()
 	if pending.has("return"):
@@ -637,22 +645,56 @@ func make_sim() -> PlaySim:
 			off = off.duplicate()
 			off["roster"] = (off["roster"] as Dictionary).duplicate()
 			off["roster"]["RB"] = kr
-		sim.setup(off, dfn, pending["off"], pending["def"], ctx, r)
-		sim.start_fg(float(pending["fg"]["p"]))
+	else:
+		ctx["set_edge"] = bool(pending.get("set_edge", false))
+		ctx["kickoff"] = pending.has("return") and String(pending["return"].get("kind", "")) == "kickoff"
+	# the recipe for the replay: copies of both sides' robots as they lined up (the play knocks
+	# parts off the real ones), the calls, the situation and the dice
+	last_play = {"off": _frozen(off), "dfn": _frozen(dfn), "ctx": ctx.duplicate(true), "seed": seed_v,
+		"pending": pending.duplicate(true), "poss": poss, "yl": yl, "to_go": to_go}
+	return _build_sim(off, dfn, ctx, seed_v, pending)
+
+
+## The last play, to run again for the replay (the real game is not touched: its own copies).
+var last_play := {}
+
+
+func replay_sim() -> PlaySim:
+	if last_play.is_empty():
+		return null
+	var lp := last_play
+	return _build_sim(_frozen(lp["off"]), _frozen(lp["dfn"]), (lp["ctx"] as Dictionary).duplicate(true), int(lp["seed"]), lp["pending"])
+
+
+static func _frozen(team: Dictionary) -> Dictionary:
+	var d := team.duplicate()
+	if d.has("roster"):
+		var ros := {}
+		for k in d["roster"]:
+			ros[k] = (d["roster"][k] as Dictionary).duplicate(true)
+		d["roster"] = ros
+	return d
+
+
+func _build_sim(off: Dictionary, dfn: Dictionary, ctx: Dictionary, seed_v: int, pend: Dictionary) -> PlaySim:
+	var sim := PlaySim.new()
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_v
+	if pend.has("fg"):
+		sim.setup(off, dfn, pend["off"], pend["def"], ctx, r)
+		sim.start_fg(float(pend["fg"]["p"]))
 		return sim
-	ctx["set_edge"] = bool(pending.get("set_edge", false))
-	ctx["kickoff"] = pending.has("return") and String(pending["return"].get("kind", "")) == "kickoff"
-	sim.setup(off, dfn, pending["off"], pending["def"], ctx, r)
-	if pending.has("return") and pending["return"].has("ground"):
-		var gd: Dictionary = pending["return"]
+	sim.setup(off, dfn, pend["off"], pend["def"], ctx, r)
+	if pend.has("return") and pend["return"].has("ground"):
+		var gd: Dictionary = pend["return"]
 		sim.place_kicker(Vector2(0.0, float(gd["from_y"]) + 1.2))
 		sim.start_ground_kick(Vector2(0.0, float(gd["from_y"])), String(gd["ground"]), float(gd["roll"]), float(gd["aim_x"]))
-	elif pending.has("return") and String(pending["return"].get("kind", "")) == "punt":
+	elif pend.has("return") and String(pend["return"].get("kind", "")) == "punt":
 		# a punt is played from the snap: the punter fourteen yards deep, the rush can block it
-		var pd: Dictionary = pending["return"]
+		var pd: Dictionary = pend["return"]
 		sim.start_punt(float(pd.get("hang", 3.5)), bool(pd.get("fair", false)), bool(pd.get("low", false)), String(pd.get("mode", "return")), float(pd.get("side", 1.0)), bool(pd.get("block", false)), bool(pd.get("decide", false)))
-	elif pending.has("return"):
-		var rd: Dictionary = pending["return"]
+	elif pend.has("return"):
+		var rd: Dictionary = pend["return"]
 		sim.place_kicker(Vector2(0.0, float(rd["from_y"]) + 1.2))
 		sim.start_kick(Vector2(0.0, float(rd["from_y"])), float(rd.get("hang", 3.5)), bool(rd.get("fair", false)), bool(rd.get("low", false)), bool(rd.get("decide", false)))
 	return sim
@@ -733,6 +775,10 @@ func _return_snap(call := "middle") -> Dictionary:
 			rd["mode"] = "down"
 		else:
 			rd["decide"] = true
+	# a deep punt (coming down inside the five) is let go unless the return call says otherwise:
+	# call a return or a fair catch and he fields it where it comes down
+	if String(rd.get("mode", "return")) == "down" and call in ["middle", "left", "right", "fair", "block"]:
+		rd["mode"] = "return"
 	rd["block"] = call == "block"
 	rd["call"] = call
 	rd["fair"] = call == "fair"
@@ -803,6 +849,9 @@ func _finish_return(sim: PlaySim) -> Dictionary:
 		var what := "Touchback" if tb else ("Out of bounds" if String(r["why"]) == "punt_out" else "Downed")
 		if tb:
 			st["tb"] = int(st.get("tb", 0)) + 1
+		else:
+			# not returned: let go and downed, or out of bounds - it still counts on the sheet
+			st["let_go"] = int(st.get("let_go", 0)) + 1
 		var eo := {"kind": "play", "team": team, "off": "Punt", "def": "Coverage", "gain": 0.0, "why": String(r["why"]), "return": true,
 			"down": 1, "to_go": 10.0, "yl": yl, "text": "%s: %s ball %s." % [what, teams[team]["name"], _spot_text(yl, team)]}
 		_log_play(eo)

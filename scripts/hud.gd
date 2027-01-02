@@ -1153,6 +1153,16 @@ func _nav(b: Button) -> Button:
 	return b
 
 
+## A "Replay" button up by Close: the last play once more (key R).
+func _replay_btn() -> void:
+	if _close_btn == null or not is_instance_valid(_close_btn) or main == null or not main.can_replay():
+		return
+	var rb := _button("Replay", func(): main.replay_last())
+	var head := _close_btn.get_parent()
+	head.add_child(rb)
+	head.move_child(rb, _close_btn.get_index())
+
+
 ## A "Roster" button up by Close: one tap from any robot's page back to his team.
 func _roster_btn(t: int, back := Callable()) -> void:
 	if _close_btn == null or not is_instance_valid(_close_btn):
@@ -1899,6 +1909,8 @@ func open_picker(g: Game, team: int, side: String, hand: Array, coach: Dictionar
 	_pick_keep = Callable()
 	_pick_deal = func(): main.redeal(side)
 	_roster_btn(team, func(): main.resume_panel())
+	if aud.is_empty():
+		_replay_btn()
 	if not aud.is_empty():
 		# the audible: your call and their look, and a big button to keep it
 		var mk := "off_name" if side == "offense" else "def_name"
@@ -2219,6 +2231,7 @@ func show_audibles(g: Game, list: Array) -> void:
 func open_special(g: Game, team: int, kind: String, coach_pick: String) -> void:
 	var tname := String(g.teams[team].get("club", g.teams[team]["name"]))
 	var box := _open("%s · %s" % [g.clock_text(), ("%s kick off" if kind == "kickoff" else ("%s: the try" if kind == "try" else "%s return")) % tname])
+	_replay_btn()
 	var vp := get_viewport().get_visible_rect().size
 	var inner := minf(vp.x - 16.0, 900.0) - 40.0
 	var cols := 2
@@ -2764,6 +2777,13 @@ func _player_tables(box: Control, ps: Dictionary, per: int, team: Dictionary, tr
 	var who := func(slot: String) -> String:
 		# the robot himself: number and name (and his position)
 		var rb: Dictionary = (team.get("roster", {}) as Dictionary).get(slot, {})
+		if slot.begins_with("B:"):
+			# off the bench (a returner, or on the special teams)
+			for b in (team.get("bench", []) as Array) + (team.get("special", {}) as Dictionary).values():
+				if String((b as Dictionary).get("id", "")) == slot.substr(2):
+					var bn := String(b.get("name", "?")).split(" ")
+					return "%s (%s, bench)" % [("%s. %s" % [bn[0].substr(0, 1), " ".join(bn.slice(1))]) if bn.size() > 1 else bn[0], String(b.get("group", ""))]
+			return "Bench"
 		if not rb.is_empty():
 			var nm := String(rb.get("name", slot))
 			var parts := nm.split(" ")
@@ -3740,6 +3760,7 @@ func _box_score(box: Control, stats: Array, per: Array, names: Array) -> void:
 	rows.append(["Kick returns", ret.call(0, "kr"), ret.call(1, "kr")])
 	rows.append(["Punt returns", ret.call(0, "pr"), ret.call(1, "pr")])
 	rows.append(["Fair catches / touchbacks", "%s / %s" % [_whole("%.1f" % f.call(0, "fc")), _whole("%.1f" % f.call(0, "tb"))], "%s / %s" % [_whole("%.1f" % f.call(1, "fc")), _whole("%.1f" % f.call(1, "tb"))]])
+	rows.append(["Punts let go (downed / out)", _whole("%.1f" % f.call(0, "let_go")), _whole("%.1f" % f.call(1, "let_go"))])
 	rows.append(["3rd down", _rate(stats[0], "third_conv", "third_att"), _rate(stats[1], "third_conv", "third_att")])
 	rows.append(["4th down (went for it)", _rate(stats[0], "fourth_conv", "fourth_att"), _rate(stats[1], "fourth_conv", "fourth_att")])
 	rows.append(["Big plays (20+)", "%.1f" % f.call(0, "explosive"), "%.1f" % f.call(1, "explosive")])

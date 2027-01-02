@@ -2280,6 +2280,11 @@ static func _best_in(games: Array, tally = null) -> Dictionary:
 			var tm: Dictionary = gm[1 + t]
 			for slot in gg.pstats[t]:
 				var r: Dictionary = (tm["starters"] as Dictionary).get(slot, {})
+				if r.is_empty() and String(slot).begins_with("B:"):
+					# a bench robot's returns count for him too
+					for b0 in (tm.get("bench", []) as Array) + (tm.get("special", {}) as Dictionary).values():
+						if String((b0 as Dictionary).get("id", "")) == String(slot).substr(2):
+							r = b0
 				if r.is_empty():
 					continue
 				var d: Dictionary = gg.pstats[t][slot]

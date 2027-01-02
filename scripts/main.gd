@@ -343,6 +343,21 @@ func _ready() -> void:
 				await get_tree().create_timer(1.0).timeout
 				print("SKIPTEST from=%s plays=%d poss_changed=%s phase=%s overlay=%s" % [ph0, game.log.size() - n0, game.poss != p0, _phase, hud.any_overlay()])
 			"slots": hud.open_slots()
+			"replay":
+				for i in 160:
+					await get_tree().create_timer(0.25).timeout
+					if _phase == "pregame":
+						hud.close_overlay(false)
+						new_game(true)
+					if not game.last_play.is_empty() and _phase in ["after", "picking", "special"] and game.plays_run >= 2:
+						break
+				print("REPLAYTEST can=%s phase=%s" % [can_replay(), _phase])
+				replay_last()
+				await get_tree().create_timer(float(args.get("mid", "1.0"))).timeout
+				print("REPLAYTEST during phase=%s rsim_t=%.2f" % [_phase, _rsim.t if _rsim != null else -1.0])
+				var pr0 := game.plays_run
+				await get_tree().create_timer(10.0).timeout
+				print("REPLAYTEST after phase=%s plays %d -> %d" % [_phase, pr0, game.plays_run])
 			"uitime":
 				# how long each screen takes to build (ms, mean of 5, each time a fresh build)
 				for i in 120:
@@ -908,6 +923,58 @@ func _scale_for_phone() -> void:
 		get_tree().root.content_scale_factor = dpr
 
 
+## ---- replay of the last play --------------------------------------------------------------------
+## The play is built again from its recipe (copies of the robots as they lined up, both calls,
+## the situation and the dice) and run on the field once more. Nothing in the real game changes.
+var _rsim: PlaySim
+var _replay_prev := {}
+var _replay_hold := 0.0
+
+
+func can_replay() -> bool:
+	return game != null and not game.last_play.is_empty() and _phase in ["after", "picking", "special", "over", "qbreak", "injury"]
+
+
+func replay_last() -> void:
+	if not can_replay():
+		return
+	_rsim = game.replay_sim()
+	if _rsim == null:
+		return
+	_replay_prev = {"phase": _phase, "wait": _wait, "panel": reopen_panel(), "overlay": hud.any_overlay()}
+	hud.close_overlay(false)
+	var lp: Dictionary = game.last_play
+	view.set_play(_rsim, int(lp["poss"]), float(lp["yl"]), float(lp["to_go"]))
+	hud.show_board(false)
+	var pend: Dictionary = lp["pending"]
+	var nm := "%s vs %s" % [pend["off"].name, pend["def"].name] if pend.get("off") is Play and pend.get("def") is Play else ""
+	hud.show_call("REPLAY  ·  " + nm)
+	hud.toast("REPLAY", 1.2)
+	_acc = 0.0
+	_replay_hold = 1.0
+	_phase = "replay"
+
+
+func _end_replay() -> void:
+	_rsim = null
+	hud.show_call("")
+	view.set_play(sim, game.poss, game.yl, game.to_go)
+	view.alpha = 1.0
+	hud.show_board(true)
+	hud.show_state(game)
+	_phase = String(_replay_prev.get("phase", "after"))
+	_wait = float(_replay_prev.get("wait", 0.0))
+	match _phase:
+		"picking":
+			# the same hand as before the replay (no fresh deal)
+			hud.open_picker(game, _pick_team, _picking_side, _hand, _coach_hint)
+		_:
+			var back: Callable = _replay_prev.get("panel", Callable())
+			if back.is_valid():
+				back.call()
+	_replay_prev = {}
+
+
 ## Where a box score opened from the control bar goes back to: the panel that was up, if any.
 func reopen_panel() -> Callable:
 	match _phase:
@@ -1461,6 +1528,11 @@ func injury_choice(slot: String, what: String) -> void:
 ## of yours A opens the audible screen; on a play screen 1-9 pick a card, Enter the coach's
 ## pick, K keeps the call (audible), D deals again.
 func _key(k: Key) -> bool:
+	if _phase == "replay":
+		return false
+	if k == KEY_R and can_replay():
+		replay_last()
+		return true
 	if hud.pick_key(k):
 		return true
 	if _phase == "presnap" and not hud.any_overlay():
@@ -1511,21 +1583,23 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## A moment of the play, heard and called.
 func _on_moment(a: Dictionary) -> void:
-	if _skip_drive or sim == null:
+	var sm: PlaySim = _rsim if _phase == "replay" and _rsim != null else sim
+	if _skip_drive or sm == null:
 		return
 	if String(a["kind"]) == "part_off":
 		# make it unmissable: a big callout and a moment of slow motion
-		var v: PlaySim.P = sim.players[int(a["a"])]
+		var v: PlaySim.P = sm.players[int(a["a"])]
 		var part := String(a.get("part", ""))
 		var who := _name(v.team, v.slot) if not v.robot.is_empty() else "%s %s" % [Team.NAMES[v.team], v.slot]
 		var what := "powered down" if part == "core" else "loses his %s" % String(Robot.PART_LABEL.get(part, part)).to_lower()
 		var ovr := ""
 		if not v.robot.is_empty():
 			ovr = " · OVR %d → %d" % [Robot.overall_if(v.robot, "healthy"), Robot.overall_if(v.robot, "now")]
-		hud.toast("BROKEN!\n%s %s%s" % [who, what, ovr], 2.4)
+		hud.toast("%s\n%s %s%s" % ["BROKEN! (replay)" if sm != sim else "BROKEN!", who, what, ovr], 2.4)
 		_slowmo = 1.3
 	sfx.on_action(String(a["kind"]))
-	announcer.on_action(a, sim)
+	if sm == sim:
+		announcer.on_action(a, sim)      # the replay runs quiet
 
 
 ## Whether you get the pre-snap Audible? button (kept with the career).
@@ -1809,7 +1883,9 @@ func _next() -> void:
 		if String(game.teams[kt].get("calling", "coach")) == "pick" and not _choice.has("kickoff"):
 			_open_special("kickoff", kt)
 			return
-	if not game.return_due.is_empty() and String(game.return_due.get("mode", "return")) == "return" and String(game.teams[game.poss].get("calling", "coach")) == "pick" and not _choice.has("return"):
+	# (a deep punt too - field it, fair-catch it or let it go; only a coffin corner angled out of
+	# bounds has nothing to call)
+	if not game.return_due.is_empty() and String(game.return_due.get("mode", "return")) in ["return", "down"] and String(game.teams[game.poss].get("calling", "coach")) == "pick" and not _choice.has("return"):
 		_open_special("return", game.poss)
 		return
 	# a kickoff, a return or the try's choice comes next: no play to call from scrimmage yet (for
@@ -1941,6 +2017,19 @@ func _process(delta: float) -> void:
 				hud.show_audible_button(false)
 				hud.audible_hint(false)
 				hud.show_board(false)   # the scoreboard steps aside while the ball is live
+		"replay":
+			_acc += minf(d, 10.0)
+			var rg := 0
+			while _acc >= PlaySim.DT and _rsim != null and not _rsim.over and rg < 2000:
+				_rsim.step()
+				view.stepped()
+				_acc -= PlaySim.DT
+				rg += 1
+			view.alpha = _acc / PlaySim.DT
+			if _rsim == null or _rsim.over:
+				_replay_hold -= delta
+				if _replay_hold <= 0.0:
+					_end_replay()
 		"live":
 			_acc += minf(d, 10.0)
 			var guard := 0
